@@ -10808,7 +10808,7 @@ const V51_CAST = {
   tailOnion: ['눈물 없이는 못 봅니다…', '양파향이 클럽하우스까지!', '괜찮아요, 다음 홀은 파!', '캐스터도 조용히 눈물을 닦습니다…']
 };
 function v51Rand(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
-/* ---------- 🎙️ v52: 고음질 스튜디오 캐스터 MP3 (ko-kr-podcaster-9 · loudnorm -14 LUFS · 24종) ---------- */
+/* ---------- 🎙️ v52: 고음질 스튜디오 캐스터 MP3 (ko-kr-podcaster-9 · loudnorm -14 LUFS · 24종) + v53: 18홀 최종 정산 3종(finish18) ---------- */
 const V51_CAST_MP3 = {
   red: ['assets/audio/cast_01.mp3', 'assets/audio/cast_02.mp3', 'assets/audio/cast_03.mp3', 'assets/audio/cast_04.mp3'],
   blue: ['assets/audio/cast_05.mp3', 'assets/audio/cast_06.mp3', 'assets/audio/cast_07.mp3', 'assets/audio/cast_08.mp3'],
@@ -10816,7 +10816,8 @@ const V51_CAST_MP3 = {
   jackpot: ['assets/audio/cast_13.mp3', 'assets/audio/cast_14.mp3', 'assets/audio/cast_15.mp3'],
   birdie: ['assets/audio/cast_16.mp3', 'assets/audio/cast_17.mp3', 'assets/audio/cast_18.mp3'],
   onion: ['assets/audio/cast_19.mp3', 'assets/audio/cast_20.mp3', 'assets/audio/cast_21.mp3'],
-  lead: ['assets/audio/cast_22.mp3', 'assets/audio/cast_23.mp3', 'assets/audio/cast_24.mp3']
+  lead: ['assets/audio/cast_22.mp3', 'assets/audio/cast_23.mp3', 'assets/audio/cast_24.mp3'],
+  finish18: ['assets/audio/cast_finish_01.mp3', 'assets/audio/cast_finish_02.mp3', 'assets/audio/cast_finish_03.mp3']
 };
 let v51CastAudio = null;
 let v51CastLastMp3 = '';
@@ -10884,6 +10885,18 @@ function v51CastOnion(h, name, score) {
 }
 function v51CastLead(name, money, name2, diff2) {
   return '🚨 1위 교체! ' + name + '님이 ' + v51Money(money) + '으로 선두 등극! ' + (name2 ? ('2위 ' + name2 + '와 ' + v51Money(diff2) + ' 차!') : '');
+}
+/* v53: 🏆 18홀 최종 정산 캐스터 멘트 — 오늘 MVP(최저 납부·동률 시 승수 우선) · 회비왕(최다 납부) · 총 모인 돈 */
+function v51CastFinish(money, wins) {
+  let total = 0;
+  for (let i = 0; i < 5; i++) total += (Number(money[i]) || 0);
+  const order = [0, 1, 2, 3, 4].sort(function (a, b) { return money[a] - money[b] || wins[b] - wins[a]; });
+  const mvp = order[0];
+  let maxPay = 0;
+  for (let i = 0; i < 5; i++) { if (money[i] > maxPay) maxPay = money[i]; }
+  const kings = [];
+  for (let i = 0; i < 5; i++) { if (maxPay > 0 && money[i] === maxPay) kings.push(PLAYERS[i]); }
+  return '🏆 18홀 최종 정산! 👑 오늘 MVP ' + PLAYERS[mvp] + ' (' + wins[mvp] + '승 · ' + v51Money(money[mvp]) + ') · 💸 회비왕 ' + (kings.length ? (kings.join('·') + ' (' + v51Money(maxPay) + ')') : '없음') + ' · 💰 총 모인 돈 ' + v51Money(total) + '!';
 }
 function v51IsBirdieScore(sc) { return sc === '버디' || sc === '이글' || sc === '알바트로스' || sc === '홀인원'; }
 function v51LeaderInfo(money, wins) {
@@ -11026,6 +11039,11 @@ function v51TvUpdate(settings, money, wins, mults, dones, played, h, isPreview, 
   if (!V51_TV.on || V51_TV.date !== date || !V51_TV.prev) {
     V51_TV.on = true; V51_TV.date = date;
     V51_TV.prev = { sig: sig, date: date, holes: holes, money: money.slice(), wins: wins.slice(), played: played, mults: mults.slice(), leader: curLead.leader };
+    if (played >= 18) {
+      /* v53: 18/18홀 완료 시트에 관전모드로 처음 들어올 때도 1회 최종 정산 자막 + cast_finish MP3 */
+      v51ShowTvCast(v51CastFinish(money, wins), true, 'finish18');
+      return;
+    }
     const d = holes[liveHole - 1]; const inf = resolveHole(d.picks);
     v51ShowTvCast(v51CastOpening(liveHole, d, inf, mults[liveHole] || 1, settings.stake), true);
     return;
@@ -11080,7 +11098,10 @@ function v51TvUpdate(settings, money, wins, mults, dones, played, h, isPreview, 
   if (!castLines.length && played > prev.played) {
     castLines.push({ text: v51Rand(V51_CAST.intro) + ' 현재 1위 ' + PLAYERS[curLead.leader] + ' ' + v51Money(money[curLead.leader]) + '! 2위 ' + PLAYERS[curLead.second] + '와 ' + v51Money(curLead.diff) + ' 차, ' + played + '/18홀 진행 중!', cat: '' });
   }
-  if (castLines.length) { const lc = castLines[castLines.length - 1]; v51ShowTvCast(lc.text, true, lc.cat); }
+  if (played >= 18 && (castLines.length || prev.played < 18)) {
+    /* v53: 18홀 모두 완료(18/18홀) 또는 18홀 결과 방금 확정 → 일반 1홀 멘트 대신 최종 정산 자막 + cast_finish MP3 */
+    v51ShowTvCast(v51CastFinish(money, wins), true, 'finish18');
+  } else if (castLines.length) { const lc = castLines[castLines.length - 1]; v51ShowTvCast(lc.text, true, lc.cat); }
   /* 헤드라인 우선순위: 1위 교체(🚨) > 배판(🔥) > 양파(🧅) > 버디 → 순서대로 티커에 표시 */
   const v51np = function (t) { return t.indexOf('🚨') === 0 ? 0 : (t.indexOf('🔥') === 0 ? 1 : (t.indexOf('🧅') === 0 ? 2 : 3)); };
   news.sort(function (a, b) { return v51np(a) - v51np(b); });

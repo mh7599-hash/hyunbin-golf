@@ -10796,7 +10796,7 @@ try { setInterval(updateDaypart, 60000); document.addEventListener('visibilitych
 /* 공유 웹앱 부팅: 서버 상태를 먼저 받아온 뒤 시작 */
 
 /* ===== v51: 📺 관전모드 속보 자막 · 🎙️ 코믹 캐스터 해설 · 🔠 글씨 크게 · ⚙️ 효과음 설정 ===== */
-var V51_TV = { on: false, date: '', prev: null, lastPreview: null, newsQueue: [], newsBusy: false, newsTimer: 0, castTimer: 0, lastCast: '' };
+var V51_TV = { on: false, date: '', prev: null, lastPreview: null, newsQueue: [], newsBusy: false, newsTimer: 0, castTimer: 0, lastCast: '', lastCastCat: '' };
 
 /* ---------- 🎙️ AI 스타일 코믹 캐스터 멘트 조합기 (외부 API 없음) ---------- */
 const V51_CAST = {
@@ -10808,6 +10808,39 @@ const V51_CAST = {
   tailOnion: ['눈물 없이는 못 봅니다…', '양파향이 클럽하우스까지!', '괜찮아요, 다음 홀은 파!', '캐스터도 조용히 눈물을 닦습니다…']
 };
 function v51Rand(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+/* ---------- 🎙️ v52: 고음질 스튜디오 캐스터 MP3 (ko-kr-podcaster-9 · loudnorm -14 LUFS · 24종) ---------- */
+const V51_CAST_MP3 = {
+  red: ['assets/audio/cast_01.mp3', 'assets/audio/cast_02.mp3', 'assets/audio/cast_03.mp3', 'assets/audio/cast_04.mp3'],
+  blue: ['assets/audio/cast_05.mp3', 'assets/audio/cast_06.mp3', 'assets/audio/cast_07.mp3', 'assets/audio/cast_08.mp3'],
+  draw: ['assets/audio/cast_09.mp3', 'assets/audio/cast_10.mp3', 'assets/audio/cast_11.mp3', 'assets/audio/cast_12.mp3'],
+  jackpot: ['assets/audio/cast_13.mp3', 'assets/audio/cast_14.mp3', 'assets/audio/cast_15.mp3'],
+  birdie: ['assets/audio/cast_16.mp3', 'assets/audio/cast_17.mp3', 'assets/audio/cast_18.mp3'],
+  onion: ['assets/audio/cast_19.mp3', 'assets/audio/cast_20.mp3', 'assets/audio/cast_21.mp3'],
+  lead: ['assets/audio/cast_22.mp3', 'assets/audio/cast_23.mp3', 'assets/audio/cast_24.mp3']
+};
+let v51CastAudio = null;
+let v51CastLastMp3 = '';
+function v51StopCastMp3() {
+  try { if (v51CastAudio) { v51CastAudio.pause(); v51CastAudio.currentTime = 0; } } catch (e) {}
+}
+function v51PlayCastMp3(cat) {
+  if (!getTvCastVoicePref()) return false;
+  const arr = V51_CAST_MP3[cat];
+  if (!arr || !arr.length) return false;
+  try {
+    let pick = v51Rand(arr);
+    if (arr.length > 1 && pick === v51CastLastMp3) pick = arr[(arr.indexOf(pick) + 1) % arr.length];
+    v51CastLastMp3 = pick;
+    if (!v51CastAudio) v51CastAudio = new Audio();
+    v51CastAudio.pause();
+    v51CastAudio.src = pick;
+    v51CastAudio.volume = Math.max(0, Math.min(1, getSfxVolume() / 100));
+    v51CastAudio.currentTime = 0;
+    const pr = v51CastAudio.play();
+    if (pr && pr.catch) pr.catch(function () {});
+    return true;
+  } catch (e) { return false; }
+}
 function v51NamesTxt(arr) { return arr.length ? arr.join('·') : '없음'; }
 function v51TeamMembers(info, team) { const out = []; for (let i = 0; i < 5; i++) { if (info.resolved[i] === team) out.push(PLAYERS[i]); } return out; }
 function v51Money(n) { return (Number(n) || 0).toLocaleString('ko-KR') + '원'; }
@@ -10873,26 +10906,15 @@ function v51WarmSpeech() {
 function getTvCastVoicePref() { return prefGet('golf_tv_cast_voice') !== '0'; }
 function setTvCastVoicePref(on) {
   prefSet('golf_tv_cast_voice', on ? '1' : '0');
-  if (!on) { try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {} }
+  if (!on) { try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {} v51StopCastMp3(); }
   updateV51TvToggles();
-  if (on) { try { playSfx('chime'); } catch (e) {} if (V51_TV.lastCast) v51Speak(V51_TV.lastCast); }
+  if (on) { try { playSfx('chime'); } catch (e) {} if (V51_TV.lastCast) v51Speak(V51_TV.lastCast, V51_TV.lastCastCat || ''); }
 }
-function v51Speak(text) {
+function v51Speak(text, cat) {
   if (!getTvCastVoicePref()) return;
-  try {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') return;
-    v51WarmSpeech();
-    const ss = window.speechSynthesis;
-    try { ss.cancel(); } catch (e) {}
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'ko-KR';
-    u.rate = 1.18;
-    u.pitch = 1.18;
-    u.volume = Math.max(0, Math.min(1, getSfxVolume() / 100));
-    const list = ss.getVoices ? ss.getVoices() : [];
-    for (let i = 0; i < list.length; i++) { if (/^ko/i.test(list[i].lang || '')) { u.voice = list[i]; break; } }
-    ss.speak(u);
-  } catch (e) {}
+  /* v52: 기계음(Web Speech) 대신 고음질 스튜디오 캐스터 MP3 재생. MP3 없는 멘트(개시·편공개·현재 1위)는 자막만 */
+  if (cat && V51_CAST_MP3[cat]) { v51PlayCastMp3(cat); }
+  else { v51StopCastMp3(); }
 }
 
 /* ---------- 🔠 글씨 크게 / 보통 ---------- */
@@ -10921,9 +10943,10 @@ function updateV51TvToggles() {
 }
 
 /* ---------- 🔥 관전모드 속보 자막 · 🎙️ 코믹 캐스터 배너 ---------- */
-function v51ShowTvCast(text, speak) {
+function v51ShowTvCast(text, speak, cat) {
   if (!text) return;
   V51_TV.lastCast = text;
+  V51_TV.lastCastCat = cat || '';
   const el = document.getElementById('tvCast');
   const tx = document.getElementById('tvCastText');
   if (!el || !tx) return;
@@ -10933,7 +10956,7 @@ function v51ShowTvCast(text, speak) {
   el.classList.add('show');
   if (V51_TV.castTimer) clearTimeout(V51_TV.castTimer);
   V51_TV.castTimer = setTimeout(function () { el.classList.remove('show'); }, 12000);
-  if (speak) v51Speak(text);
+  if (speak) v51Speak(text, cat || '');
 }
 function v51ShowTvNews(text) {
   if (!text) return;
@@ -10965,6 +10988,7 @@ function v51HideTvOverlays() {
   const n = document.getElementById('tvNews'); if (n) n.classList.remove('show');
   const c = document.getElementById('tvCast'); if (c) c.classList.remove('show');
   try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
+  v51StopCastMp3();
 }
 function v51OnTvMode(on) {
   V51_TV.on = !!on;
@@ -11026,35 +11050,37 @@ function v51TvUpdate(settings, money, wins, mults, dones, played, h, isPreview, 
       if (psc === csc) continue;
       if (v51IsBirdieScore(csc)) {
         birdieRunning++;
-        castLines.push(v51CastBirdie(hNo, PLAYERS[p], csc, birdieRunning));
+        castLines.push({ text: v51CastBirdie(hNo, PLAYERS[p], csc, birdieRunning), cat: 'birdie' });
         news.push(csc === '버디' ? ('🐦 버디 속보! ' + hNo + '홀 ' + PLAYERS[p] + ' 버디!') : ('🌟 ' + hNo + '홀 ' + PLAYERS[p] + ' ' + csc + '!'));
       } else if (csc === '양파(+5)') {
-        castLines.push(v51CastOnion(hNo, PLAYERS[p], csc));
+        castLines.push({ text: v51CastOnion(hNo, PLAYERS[p], csc), cat: 'onion' });
         news.push('🧅 양파 +5 속보! ' + hNo + '홀 ' + PLAYERS[p] + ' 양파(+5) 작렬!');
       }
     }
-    if (!cDone && cInf.valid && !pInf.valid) castLines.push(v51CastPick(hNo, cInf));
+    if (!cDone && cInf.valid && !pInf.valid) castLines.push({ text: v51CastPick(hNo, cInf), cat: '' });
     if (cDone && (!pDone || ph.result !== ch.result || v51SnapHole(ph) !== v51SnapHole(ch))) {
-      castLines.push(v51CastResult(hNo, ch, cInf, hm, stake));
+      let resCat = ch.result === 'D' ? 'draw' : (ch.result === '1' ? 'red' : (ch.result === '2' ? 'blue' : ''));
       if (ch.result === 'D') {
         const nextM = hNo < 18 ? (settings.carry ? hm + 1 : 1) : 0;
-        if (nextM >= 3) news.push('🔥 배판 속보! ' + (hNo + 1) + '홀 판돈이 ' + nextM + '배(' + v51Money(stake * nextM) + ')으로 불어났습니다!');
+        if (nextM >= 3) { resCat = 'jackpot'; news.push('🔥 배판 속보! ' + (hNo + 1) + '홀 판돈이 ' + nextM + '배(' + v51Money(stake * nextM) + ')으로 불어났습니다!'); }
       } else if ((ch.result === '1' || ch.result === '2') && hm >= 3) {
+        resCat = 'jackpot';
         const winners = v51TeamMembers(cInf, ch.result === '1' ? '1' : '2');
         news.push('🔥 ' + hm + '배 배판! ' + hNo + '홀 ' + (ch.result === '1' ? '빨강' : '파랑') + '팀(' + v51NamesTxt(winners) + ') 승리 — ' + v51Money(stake * hm) + ' 회비!');
       }
+      castLines.push({ text: v51CastResult(hNo, ch, cInf, hm, stake), cat: resCat });
     }
   }
   if (money.join(',') !== prev.money.join(',') || wins.join(',') !== prev.wins.join(',')) {
     if (prev.played > 0 && curLead.leader !== prev.leader && money.join(',') !== prev.money.join(',')) {
       news.unshift('🚨 1위 교체! ' + PLAYERS[curLead.leader] + '님이 ' + v51Money(money[curLead.leader]) + '으로 선두 등극!');
-      castLines.push(v51CastLead(PLAYERS[curLead.leader], money[curLead.leader], PLAYERS[curLead.second], curLead.diff));
+      castLines.push({ text: v51CastLead(PLAYERS[curLead.leader], money[curLead.leader], PLAYERS[curLead.second], curLead.diff), cat: 'lead' });
     }
   }
   if (!castLines.length && played > prev.played) {
-    castLines.push(v51Rand(V51_CAST.intro) + ' 현재 1위 ' + PLAYERS[curLead.leader] + ' ' + v51Money(money[curLead.leader]) + '! 2위 ' + PLAYERS[curLead.second] + '와 ' + v51Money(curLead.diff) + ' 차, ' + played + '/18홀 진행 중!');
+    castLines.push({ text: v51Rand(V51_CAST.intro) + ' 현재 1위 ' + PLAYERS[curLead.leader] + ' ' + v51Money(money[curLead.leader]) + '! 2위 ' + PLAYERS[curLead.second] + '와 ' + v51Money(curLead.diff) + ' 차, ' + played + '/18홀 진행 중!', cat: '' });
   }
-  if (castLines.length) v51ShowTvCast(castLines[castLines.length - 1], true);
+  if (castLines.length) { const lc = castLines[castLines.length - 1]; v51ShowTvCast(lc.text, true, lc.cat); }
   /* 헤드라인 우선순위: 1위 교체(🚨) > 배판(🔥) > 양파(🧅) > 버디 → 순서대로 티커에 표시 */
   const v51np = function (t) { return t.indexOf('🚨') === 0 ? 0 : (t.indexOf('🔥') === 0 ? 1 : (t.indexOf('🧅') === 0 ? 2 : 3)); };
   news.sort(function (a, b) { return v51np(a) - v51np(b); });

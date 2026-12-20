@@ -2127,6 +2127,7 @@ html[data-theme="slate"][data-tv="1"] .tv-wake-btn { border-radius: 11px; }
 .score-pop.sc-eagle { background: linear-gradient(180deg, #FDE047 0%, #F59E0B 55%, #B45309 100%); color: #3B1F02; box-shadow: 0 10px 20px -8px rgba(245, 158, 11, .70), inset 0 1.5px 0 rgba(255, 255, 255, .65), 0 3px 0 #92400E; }
 .score-pop.sc-par { background: linear-gradient(180deg, #60A5FA 0%, #3B82F6 55%, #1D4ED8 100%); box-shadow: 0 10px 20px -8px rgba(59, 130, 246, .65), inset 0 1.5px 0 rgba(255, 255, 255, .5), 0 3px 0 #1E40AF; }
 .score-pop.sc-onion { background: linear-gradient(180deg, #FDBA74 0%, #F97316 55%, #C2410C 100%); box-shadow: 0 10px 20px -8px rgba(249, 115, 22, .65), inset 0 1.5px 0 rgba(255, 255, 255, .55), 0 3px 0 #9A3412; }
+.score-pop.sc-quad { background: linear-gradient(180deg, #FCA5A5 0%, #EF4444 55%, #991B1B 100%); box-shadow: 0 10px 20px -8px rgba(220, 38, 38, .65), inset 0 1.5px 0 rgba(255, 255, 255, .5), 0 3px 0 #7F1D1D; }
 .score-pop.sc-other { background: linear-gradient(180deg, #94A3B8 0%, #475569 100%); box-shadow: 0 10px 20px -8px rgba(71, 85, 105, .55), inset 0 1.5px 0 rgba(255, 255, 255, .4), 0 3px 0 #1E293B; }
 
 /* ---------- ⑨ 시간대별 슬레이트 톤 자동 전환 ---------- */
@@ -5933,7 +5934,7 @@ function getHistory() {
 }
 function saveHistory(h) { store.setItem('history', JSON.stringify(h)); }
 
-const HOLE_SCORES = ['홀인원', '알바트로스', '이글', '버디', '파', '보기', '더블보기', '트리플보기', '양파(+3)', '양파(+4)', '양파(+5)'];
+const HOLE_SCORES = ['홀인원', '알바트로스', '이글', '버디', '파', '보기', '더블보기', '트리플보기', '쿼드러플보기', '양파(+3)', '양파(+4)', '양파(+5)'];
 const DEFAULT_HOLE_PARS = [4, 4, 3, 4, 5, 4, 3, 4, 5, 4, 4, 3, 4, 5, 4, 3, 4, 5];
 function holeParOf(hd, hh) {
   if (hd && (hd.par === 3 || hd.par === 4 || hd.par === 5)) return hd.par;
@@ -5948,6 +5949,7 @@ const SCORE_PAR_MAP = {
   '보기': 1,
   '더블보기': 2,
   '트리플보기': 3,
+  '쿼드러플보기': 4,
   '더블파(양파)': 4,
   '양파(+3)': 3,
   '양파(+4)': 4,
@@ -5972,6 +5974,7 @@ function scoreToneClass(sc) {
 function shortScoreLabel(sc) {
   if (sc === '더블보기') return '더블';
   if (sc === '트리플보기') return '트리플';
+  if (sc === '쿼드러플보기') return '쿼드러플';
   if (sc === '더블파(양파)') return '양파';
   if (sc === '양파(+3)') return '양+3';
   if (sc === '양파(+4)') return '양+4';
@@ -7152,6 +7155,7 @@ function scorePopClass(sc) {
   if (sc === '이글' || sc === '알바트로스' || sc === '홀인원') return 'sc-eagle';
   if (sc === '파') return 'sc-par';
   if (sc === '양파(+3)' || sc === '양파(+4)' || sc === '양파(+5)') return 'sc-onion';
+  if (sc === '쿼드러플보기') return 'sc-quad';
   return 'sc-other';
 }
 function scorePopText(sc) {
@@ -7163,6 +7167,7 @@ function scorePopText(sc) {
   if (sc === '양파(+3)') return '🧅 양파 +3!';
   if (sc === '양파(+4)') return '🧅 양파 +4!';
   if (sc === '양파(+5)') return '🧅 양파 +5!';
+  if (sc === '쿼드러플보기') return '쿼드러플보기 +4!';
   return sc;
 }
 function showScorePopBadge(sc, idx) {
@@ -7182,7 +7187,8 @@ function showScorePopBadge(sc, idx) {
   } catch (e) {}
   el.className = 'score-pop ' + scorePopClass(sc);
   el.textContent = scorePopText(sc);
-  el.style.left = Math.max(62, Math.min(vw - 62, Math.round(x))) + 'px';
+  const halfPop = Math.max(62, Math.ceil((el.offsetWidth || 124) / 2) + 6);
+  el.style.left = Math.max(halfPop, Math.min(vw - halfPop, Math.round(x))) + 'px';
   el.style.top = Math.max(48, Math.round(y)) + 'px';
   void el.offsetWidth;
   el.classList.add('show');
@@ -11924,6 +11930,7 @@ function renderV51Settings() {
   var v54Listening = false;
   var v54Recog = null;
   var V54_SCORE_TOKENS = [
+    ['쿼드러플보기', '쿼드러플보기'], ['쿼드러플', '쿼드러플보기'], ['쿼드', '쿼드러플보기'],
     ['더블보기', '더블보기'], ['트리플보기', '트리플보기'], ['알바트로스', '알바트로스'], ['홀인원', '홀인원'],
     ['양파쓰리', '양파(+3)'], ['양파포', '양파(+4)'], ['양파파이브', '양파(+5)'], ['양파3', '양파(+3)'], ['양파4', '양파(+4)'], ['양파5', '양파(+5)'],
     ['이글', '이글'], ['버디', '버디'], ['더블', '더블보기'], ['트리플', '트리플보기'], ['양파', '양파(+5)'], ['알바', '알바트로스'], ['보기', '보기'], ['파', '파']

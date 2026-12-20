@@ -4676,7 +4676,7 @@ try { var v43hh = new Date().getHours(); document.documentElement.setAttribute('
         <button class="pill-btn active" id="autoPickBtn" type="button" style="min-height:26px;padding:0 5px;font-size:10px;gap:2px;letter-spacing:-0.04em;"><svg class="ico ico-dice" aria-hidden="true"><use href="#i-dice"></use></svg> 편뽑기</button>
         <button class="pill-btn" id="fastPickBtn" type="button" style="min-height:26px;padding:0 5px;font-size:10px;gap:2px;letter-spacing:-0.04em;"><svg class="ico ico-dice" aria-hidden="true"><use href="#i-dice"></use></svg> 전체뽑기</button>
         <span class="badge" id="multBadge">1배</span>
-        <span class="badge" id="statusBadge">0/4명</span>
+        <span class="badge" id="statusBadge">0/5명</span>
         <button class="pill-btn" id="editHoleBtn" type="button" hidden>✏️ 수정</button>
       </div>
     </div>
@@ -4989,7 +4989,7 @@ try { var v43hh = new Date().getHours(); document.documentElement.setAttribute('
   </div>
   <!-- v51: 관전모드 속보 자막 · 코믹 캐스터 해설 -->
   <div class="tv-news" id="tvNews" role="status" aria-live="polite"><span class="tv-news-tag">🔴 속보</span><span class="tv-news-view"><span class="tv-news-track" id="tvNewsText"></span></span></div>
-  <div class="tv-cast" id="tvCast" role="status" aria-live="polite"><span class="tv-cast-badge">🎙️ 코믹 캐스터</span><span class="tv-cast-text" id="tvCastText"></span></div>
+  <div class="tv-cast" id="tvCast" role="status" aria-live="polite"><span class="tv-cast-badge">🎙️ 캐스터 해설중</span><span class="tv-cast-text" id="tvCastText"></span></div>
 </div>
 
 <div class="next-meet-toast" id="nextMeetToast" role="status" aria-live="polite">
@@ -5172,11 +5172,11 @@ function opsForDate(date) {
   }
   var lo = parseJsonSafe(localRaw, null);
   if (!lo || typeof lo !== 'object') return ops;
-  var meta = JSON.stringify({ stake: Number(lo.stake) || 2000, carry: lo.carry !== false, locked: lo.locked === true, course: normCourseName(lo.course), meetupTime: normMeetupTime(lo.meetupTime) });
+  var meta = v54MetaJson(lo);
   var oldMetaNorm = null;
   if (oldMeta !== undefined) {
     var om = parseJsonSafe(oldMeta, {});
-    oldMetaNorm = JSON.stringify({ stake: Number(om.stake) || 2000, carry: om.carry !== false, locked: om.locked === true, course: normCourseName(om.course), meetupTime: normMeetupTime(om.meetupTime) });
+    oldMetaNorm = v54MetaJson(om);
   }
   if (meta !== oldMetaNorm) ops.push({ k: 'm:' + date, v: meta });
   var lh = lo.holes || {};
@@ -5322,12 +5322,15 @@ function applyRemote(data) {
       var metaRaw = data['m:' + date];
       var meta = parseJsonSafe(metaRaw, {}) || {};
       var holes = holesByDate[date] || {};
+      var v54mem = v54NormMembers(meta.members);
       store.rawSet('sheet_' + date, JSON.stringify({
         stake: Number(meta.stake) || 2000,
         carry: meta.carry !== false,
         locked: meta.locked === true,
         course: typeof meta.course === 'string' ? meta.course : '',
         meetupTime: normMeetupTime(meta.meetupTime),
+        members: v54mem,
+        teamMode: v54NormMode(meta.teamMode, v54mem),
         holes: holes
       }));
     }
@@ -5343,7 +5346,15 @@ function ensureLocalDate() {
     var s = parseJsonSafe(store.getItem('settings'), null);
     var curDate = (s && s.date) ? s.date : null;
     if (!curDate || (sd.length && sd.indexOf(curDate) === -1)) {
-      var pick = sd.length ? sd[sd.length - 1] : todayStr();
+      var today = todayStr();
+      var pick = '';
+      if (sd.indexOf(today) >= 0) pick = today;
+      if (!pick) {
+        for (var di = 0; di < sd.length; di++) {
+          if (/^\d{4}-\d{2}-\d{2}$/.test(sd[di]) && sd[di] >= today && (!pick || sd[di] < pick)) pick = sd[di];
+        }
+      }
+      if (!pick) pick = sd.length ? sd[sd.length - 1] : today;
       var sh = parseJsonSafe(store.getItem('sheet_' + pick), null);
       store.rawSet('settings', JSON.stringify({
         stake: (sh && sh.stake) ? (Number(sh.stake) || 2000) : 2000,
@@ -5419,6 +5430,145 @@ function bootApp() {
 
 const PLAYERS = ['현', '미', '빈', '연', '일'];
 const STAKES = [1000, 2000, 3000, 5000, 10000];
+
+/* ===== v54 공통 helpers: 인원 모드 · 입력자 스탬프 · 내 이름/기기 ===== */
+function v54DefaultMode(n) { return n <= 2 ? '1v1' : (n === 3 ? '1v1k' : (n === 4 ? '2v2' : '2v2k')); }
+function v54NormMembers(arr) {
+  var out = [];
+  if (Object.prototype.toString.call(arr) === '[object Array]') {
+    for (var i = 0; i < arr.length; i++) {
+      var v = Number(arr[i]);
+      if (isFinite(v) && Math.floor(v) === v && v >= 0 && v <= 4 && out.indexOf(v) < 0) out.push(v);
+    }
+  }
+  out.sort(function (a, b) { return a - b; });
+  return out.length >= 2 ? out : [0, 1, 2, 3, 4];
+}
+function v54NormMode(mode, members) {
+  var n = (members && members.length) || 5;
+  if (n === 2) return '1v1';
+  if (n === 3) return mode === '2v1' ? '2v1' : '1v1k';
+  if (n === 4) return '2v2';
+  return '2v2k';
+}
+function v54Needs(members, teamMode) {
+  var n = members.length, mode = v54NormMode(teamMode, members);
+  if (n === 2) return { '1': 1, '2': 1, K: 0, mode: mode };
+  if (n === 3) return mode === '2v1' ? { '1': 2, '2': 1, K: 0, mode: mode } : { '1': 1, '2': 1, K: 1, mode: mode };
+  if (n === 4) return { '1': 2, '2': 2, K: 0, mode: mode };
+  return { '1': 2, '2': 2, K: 1, mode: mode };
+}
+function v54CfgFromObj(o) {
+  o = o || {};
+  var members = v54NormMembers(o.members);
+  var teamMode = v54NormMode(o.teamMode, members);
+  var needs = v54Needs(members, teamMode);
+  return { members: members, teamMode: teamMode, needs: needs, size: members.length, pickTarget: needs['1'] + needs['2'] + needs.K - 1 };
+}
+function v54CfgOf(sh) { return v54CfgFromObj(sh || {}); }
+function v54CurrentCfg() {
+  try { var s = getSettings(); return v54CfgFromObj(getSheet(s.date) || {}); } catch (e) { return v54CfgFromObj({}); }
+}
+function v54MemberSet(cfg) { var o = {}; for (var i = 0; i < cfg.members.length; i++) o[cfg.members[i]] = true; return o; }
+function v54ModeLabel(n, mode) {
+  if (n <= 2) return '2인 1:1';
+  if (n === 3) return mode === '2v1' ? '3인 2+1' : '3인 1:1:1';
+  if (n === 4) return '4인 2:2';
+  return '5인 2:2+깍';
+}
+function v54GetMeRaw() { try { return prefGet('v54_me'); } catch (e) { return null; } }
+function v54GetMe() {
+  var r = v54GetMeRaw();
+  if (r === 'tv') return 'tv';
+  if (r === null || r === undefined || r === '') return null;
+  var n = Number(r);
+  return (isFinite(n) && Math.floor(n) === n && n >= 0 && n <= 4) ? n : null;
+}
+function v54SetMe(v) { try { prefSet('v54_me', String(v)); } catch (e) {} }
+function v54MeName() { var m = v54GetMe(); return (typeof m === 'number') ? PLAYERS[m] : '기기'; }
+/* 서버 메타(m:YYYY-MM-DD) 직렬화: 기본 5인 설정이면 기존과 같은 필드만 기록(불필요한 쓰기 0) */
+function v54MetaJson(lo) {
+  lo = lo || {};
+  var o = { stake: Number(lo.stake) || 2000, carry: lo.carry !== false, locked: lo.locked === true, course: normCourseName(lo.course), meetupTime: normMeetupTime(lo.meetupTime) };
+  var cfg = v54CfgFromObj(lo);
+  if (cfg.members.join(',') !== '0,1,2,3,4' || cfg.teamMode !== '2v2k') { o.members = cfg.members; o.teamMode = cfg.teamMode; }
+  return JSON.stringify(o);
+}
+function v54HoleCells(d, h) {
+  d = d || {};
+  var picks = Object.prototype.toString.call(d.picks) === '[object Array]' ? d.picks : ['', '', '', '', ''];
+  var scores = Object.prototype.toString.call(d.scores) === '[object Array]' ? d.scores : ['', '', '', '', ''];
+  var par = (d.par === 3 || d.par === 4 || d.par === 5) ? d.par : (DEFAULT_HOLE_PARS[(Number(h) || 1) - 1] || 4);
+  return {
+    P0: picks[0] || '', P1: picks[1] || '', P2: picks[2] || '', P3: picks[3] || '', P4: picks[4] || '',
+    S0: scores[0] || '', S1: scores[1] || '', S2: scores[2] || '', S3: scores[3] || '', S4: scores[4] || '',
+    R: d.result || '', PAR: par
+  };
+}
+/* 사람 칸(팀/스코어) · 결과 · Par 변경을 by/at/m 타임스탬프로 기록 */
+function v54StampHole(h, data) {
+  try {
+    var s = getSettings();
+    var sh = getSheet(s.date);
+    var oldRaw = (sh && sh.holes && sh.holes[String(h)]) ? sh.holes[String(h)] : null;
+    var old = oldRaw || {};
+    var now = Date.now();
+    var who = v54MeName();
+    var oldCells = v54HoleCells(old, h);
+    var newCells = v54HoleCells(data, h);
+    var om = (oldRaw && oldRaw.m && typeof oldRaw.m === 'object') ? oldRaw.m : {};
+    var m = {};
+    for (var k0 in om) { if (Object.prototype.hasOwnProperty.call(om, k0)) m[k0] = om[k0]; }
+    var keys = ['P0', 'P1', 'P2', 'P3', 'P4', 'S0', 'S1', 'S2', 'S3', 'S4', 'R', 'PAR'];
+    var changed = false;
+    for (var i = 0; i < keys.length; i++) {
+      var key = keys[i];
+      if (String(oldCells[key]) !== String(newCells[key])) {
+        m[key] = [now, who];
+        changed = true;
+      }
+    }
+    if (changed) {
+      data.m = m;
+      data.by = who;
+      data.at = now;
+    } else if (oldRaw) {
+      if (Object.keys(m).length) data.m = m;
+      if (oldRaw.by && !data.by) data.by = oldRaw.by;
+      if (oldRaw.at && !data.at) data.at = oldRaw.at;
+    }
+  } catch (e) {}
+  return data;
+}
+/* 되돌리기: 복원한 홀 전체를 "지금 수정"으로 스탬프해 서버 셀 병합에서 이기게 함 */
+function v54RestampHoles(holes) {
+  try {
+    if (!holes || typeof holes !== 'object') return;
+    var now = Date.now(), who = v54MeName();
+    for (var hh in holes) {
+      if (!Object.prototype.hasOwnProperty.call(holes, hh)) continue;
+      var d = holes[hh];
+      if (!d || typeof d !== 'object') continue;
+      var m = (d.m && typeof d.m === 'object') ? d.m : {};
+      var keys = ['P0', 'P1', 'P2', 'P3', 'P4', 'S0', 'S1', 'S2', 'S3', 'S4', 'R', 'PAR'];
+      for (var i = 0; i < keys.length; i++) m[keys[i]] = [now, who];
+      d.m = m; d.by = who; d.at = now;
+    }
+  } catch (e) {}
+}
+function v54FormatRelTime(at) {
+  var t = Number(at) || 0;
+  if (!t) return '';
+  var diff = Date.now() - t;
+  if (diff < 0) diff = 0;
+  if (diff < 60000) return '방금';
+  if (diff < 3600000) return Math.floor(diff / 60000) + '분 전';
+  if (diff < 86400000) return Math.floor(diff / 3600000) + '시간 전';
+  if (diff < 7 * 86400000) return Math.floor(diff / 86400000) + '일 전';
+  var d = new Date(t);
+  return (d.getMonth() + 1) + '/' + d.getDate();
+}
+
 
 /* ===== v21: 8대 재미 기능 + 커피 룰렛 ===== */
 const THEMES = [
@@ -5545,6 +5695,7 @@ function undoLast() {
     undoStack.pop();
     const sh = getSheet(snap.date) || { stake: s.stake, carry: s.carry, holes: {} };
     try { sh.holes = JSON.parse(snap.holes || '{}'); } catch (e) { sh.holes = {}; }
+    v54RestampHoles(sh.holes);
     saveSheet(snap.date, sh);
     currentHole = (snap.hole >= 1 && snap.hole <= 18) ? snap.hole : 1;
     sess.setItem('currentHole', String(currentHole));
@@ -5683,6 +5834,8 @@ function getSheet(d) {
       locked: obj.locked === true,
       course: typeof obj.course === 'string' ? obj.course : '',
       meetupTime: normMeetupTime(obj.meetupTime),
+      members: v54NormMembers(obj.members),
+      teamMode: v54NormMode(obj.teamMode, v54NormMembers(obj.members)),
       holes: (obj.holes && typeof obj.holes === 'object') ? obj.holes : {}
     };
   } catch { return null; }
@@ -5847,53 +6000,69 @@ function getHole(h) {
     const scores = rawSc.map(v => HOLE_SCORES.includes(v) ? v : '');
     const result = (d.result === '1' || d.result === '2' || d.result === 'D') ? d.result : '';
     const par = holeParOf(d, h);
-    return { picks, scores, result, par };
+    const by = (d && typeof d.by === 'string') ? d.by : '';
+    const at = (d && Number(d.at)) ? Number(d.at) : 0;
+    const m = (d && d.m && typeof d.m === 'object') ? d.m : null;
+    return { picks, scores, result, par, by, at, m };
   } catch {
-    return { picks: ['', '', '', '', ''], scores: ['', '', '', '', ''], result: '', par: DEFAULT_HOLE_PARS[h - 1] || 4 };
+    return { picks: ['', '', '', '', ''], scores: ['', '', '', '', ''], result: '', par: DEFAULT_HOLE_PARS[h - 1] || 4, by: '', at: 0, m: null };
   }
 }
 function saveHole(h, data) {
   const s = getSettings();
   ensureSheet(s.date, s.stake, s.carry);
+  data = v54StampHole(h, data);
   const sh = getSheet(s.date);
   sh.holes[String(h)] = data;
   saveSheet(s.date, sh);
   store.setItem('hole_' + h, JSON.stringify(data));
 }
 
-function resolveHole(picks) {
+function resolveHole(picks, members, teamMode) {
+  const cfg = (members && members.length >= 2) ? v54CfgFromObj({ members: members, teamMode: teamMode }) : v54CurrentCfg();
+  const mem = cfg.members, needs = cfg.needs;
+  const raw = Array.isArray(picks) ? picks : [];
+  const resolved = ['', '', '', '', ''];
   let c1 = 0, c2 = 0, cK = 0, emptyIdx = -1, emptyCnt = 0;
-  for (let i = 0; i < 5; i++) {
-    if (picks[i] === '1') c1++;
-    else if (picks[i] === '2') c2++;
-    else if (picks[i] === 'K') cK++;
+  for (let k = 0; k < mem.length; k++) {
+    const i = mem[k];
+    let p = raw[i];
+    if (p !== '1' && p !== '2' && p !== 'K') p = '';
+    if (p === 'K' && !needs.K) p = '';
+    resolved[i] = p;
+    if (p === '1') c1++;
+    else if (p === '2') c2++;
+    else if (p === 'K') cK++;
     else { emptyCnt++; emptyIdx = i; }
   }
-  const resolved = picks.slice();
   let autoIdx = -1;
-  if (emptyCnt === 1 && c1 <= 2 && c2 <= 2 && cK <= 1) {
-    if (c1 < 2) resolved[emptyIdx] = '1';
-    else if (c2 < 2) resolved[emptyIdx] = '2';
-    else resolved[emptyIdx] = 'K';
-    autoIdx = emptyIdx;
+  if (emptyCnt === 1) {
+    let fill = '';
+    if (c1 < needs['1']) fill = '1';
+    else if (c2 < needs['2']) fill = '2';
+    else if (cK < needs.K) fill = 'K';
+    if (fill) { resolved[emptyIdx] = fill; autoIdx = emptyIdx; }
   }
   let f1 = 0, f2 = 0, fK = 0;
-  for (const t of resolved) {
+  for (let k = 0; k < mem.length; k++) {
+    const t = resolved[mem[k]];
     if (t === '1') f1++;
     else if (t === '2') f2++;
     else if (t === 'K') fK++;
   }
-  return { resolved, autoIdx, valid: (f1 === 2 && f2 === 2 && fK === 1), c1, c2, cK };
+  return { resolved, autoIdx, valid: (f1 === needs['1'] && f2 === needs['2'] && fK === needs.K), c1, c2, cK, needs, members: mem };
 }
 
 /* ===== v21b: 스코어 입력 시 승패 자동 선택 ===== */
-function computeAutoResult(data) {
+function computeAutoResult(data, members, teamMode) {
   try {
-    const info = resolveHole((data && data.picks) || []);
+    const cfg = (members && members.length >= 2) ? v54CfgFromObj({ members: members, teamMode: teamMode }) : v54CurrentCfg();
+    const info = resolveHole((data && data.picks) || [], cfg.members, cfg.teamMode);
     if (!info.valid) return null;
     const sums = { '1': 0, '2': 0 };
     const counts = { '1': 0, '2': 0 };
-    for (let i = 0; i < 5; i++) {
+    for (let k = 0; k < cfg.members.length; k++) {
+      const i = cfg.members[k];
       const team = info.resolved[i];
       if (team !== '1' && team !== '2') continue;
       const sc = (data.scores && data.scores[i]) || '';
@@ -5901,7 +6070,7 @@ function computeAutoResult(data) {
       sums[team] += SCORE_PAR_MAP[sc];
       counts[team]++;
     }
-    if (counts['1'] !== 2 || counts['2'] !== 2) return null;
+    if (counts['1'] !== cfg.needs['1'] || counts['2'] !== cfg.needs['2']) return null;
     if (sums['1'] < sums['2']) return '1';
     if (sums['2'] < sums['1']) return '2';
     return 'D';
@@ -5910,6 +6079,8 @@ function computeAutoResult(data) {
 
 function computeAll() {
   const settings = getSettings();
+  const sh = getSheet(settings.date);
+  const cfg = v54CfgOf(sh);
   const money = [0, 0, 0, 0, 0];
   const wins = [0, 0, 0, 0, 0];
   const mults = [];
@@ -5920,7 +6091,7 @@ function computeAll() {
   for (let h = 1; h <= 18; h++) {
     mults[h] = mult;
     const data = getHole(h);
-    const info = resolveHole(data.picks);
+    const info = resolveHole(data.picks, cfg.members, cfg.teamMode);
     if (data.result === 'D') {
       dones[h] = true;
       played++;
@@ -5929,10 +6100,11 @@ function computeAll() {
       dones[h] = true;
       played++;
       const delta = settings.stake * mult;
-      for (let i = 0; i < 5; i++) {
+      for (let k = 0; k < cfg.members.length; k++) {
+        const i = cfg.members[k];
         const team = info.resolved[i];
         if (team === data.result) { wins[i] += 1; }
-        else if (team !== 'K') { money[i] += delta; }
+        else if (team === '1' || team === '2') { money[i] += delta; }
       }
       mult = 1;
     } else {
@@ -5940,7 +6112,7 @@ function computeAll() {
       mult = 1;
     }
   }
-  return { settings, money, wins, mults, dones, played };
+  return { settings, money, wins, mults, dones, played, cfg };
 }
 
 function fmtShort(n) {
@@ -5957,7 +6129,8 @@ function render() {
   const hist = getHistory();
   const h = currentHole;
   const data = getHole(h);
-  const info = resolveHole(data.picks);
+  const v54cfg = v54CfgOf(getSheet(settings.date));
+  const info = resolveHole(data.picks, v54cfg.members, v54cfg.teamMode);
   const mult = mults[h];
 
   document.getElementById('dateInput').value = settings.date;
@@ -6025,11 +6198,12 @@ function render() {
   getSheetDates().forEach(d => {
     const sh = getSheet(d);
     if (!sh || !sh.holes) return;
+    const v54cfg = v54CfgOf(sh);
     const m = [0, 0, 0, 0, 0], w = [0, 0, 0, 0, 0];
     let mult = 1, pl = 0;
     for (let hh = 1; hh <= 18; hh++) {
       const hd = sh.holes[hh] || { picks: ['', '', '', '', ''], result: '' };
-      const hi = resolveHole(hd.picks);
+      const hi = resolveHole(hd.picks, v54cfg.members, v54cfg.teamMode);
       if (hd.result === 'D') { pl++; mult = sh.carry ? mult + 1 : 1; }
       else if (hi.valid && (hd.result === '1' || hd.result === '2')) {
         pl++;
@@ -6070,8 +6244,9 @@ function render() {
     }
   }
 
-  const medalRanks = computeMedalRanks(money, wins, playedCnt);
-  const order = [0, 1, 2, 3, 4].sort((a, b) => dispMoney[a] - dispMoney[b] || dispWins[b] - dispWins[a]);
+  const v54rankMembers = viewMode === 'history' ? [0, 1, 2, 3, 4] : v54cfg.members;
+  const medalRanks = computeMedalRanks(money, wins, playedCnt, v54rankMembers);
+  const order = v54rankMembers.slice().sort((a, b) => dispMoney[a] - dispMoney[b] || dispWins[b] - dispWins[a]);
   const rankStrip = document.getElementById('rankStrip');
   rankStrip.textContent = '';
   order.forEach((idx, pos) => {
@@ -6152,7 +6327,7 @@ function render() {
     for (let i = 0; i < 5; i++) { if (parCnt[i] > 0 && parDelta[i] < minParToday) minParToday = parDelta[i]; }
     let maxPayToday = 0;
     for (let i = 0; i < 5; i++) { if (money[i] > maxPayToday) maxPayToday = money[i]; }
-    const sumOrder = [0, 1, 2, 3, 4].sort((a, b) => money[a] - money[b] || wins[b] - wins[a]);
+    const sumOrder = v54cfg.members.slice().sort((a, b) => money[a] - money[b] || wins[b] - wins[a]);
     sumOrder.forEach((i, pos) => {
       let rank = 1;
       for (let j = 0; j < pos; j++) { if (money[sumOrder[j]] < money[i]) rank = j + 2; }
@@ -6160,7 +6335,7 @@ function render() {
       box.className = 'sum-card';
       const rk = document.createElement('div');
       rk.className = 'rank-top';
-      rk.textContent = pos === 0 ? '👑 1위' : (pos === 4 && money[i] > 0 ? '💝 5위' : rank + '위');
+      rk.textContent = pos === 0 ? (played > 0 ? '👑 1위' : '1위') : (pos === sumOrder.length - 1 && money[i] > 0 ? '💝 ' + (pos + 1) + '위' : rank + '위');
       const n = document.createElement('div');
       n.className = 's-name';
       n.innerHTML = avatarHtml(i, 'xs', medalRanks) + ' ' + PLAYERS[i];
@@ -6214,9 +6389,12 @@ function render() {
       if (birdieMax > 0) { for (let bi = 0; bi < 5; bi++) { if (birdieCnt[bi] === birdieMax) birdieNames.push(PLAYERS[bi]); } }
       heroEl.innerHTML =
         '<div class="hero-col hero-mvp">' +
-          '<div class="hero-k">👑 오늘의 MVP</div>' +
-          '<div class="hero-v">' + avatarHtml(mvpIdx, 'md', medalRanks) + '<b>' + PLAYERS[mvpIdx] + '</b></div>' +
-          '<div class="hero-s">' + mvpSub + '</div>' +
+          '<div class="hero-k">' + (played > 0 ? '👑 오늘의 MVP' : '오늘의 MVP') + '</div>' +
+          (played > 0
+            ? ('<div class="hero-v">' + avatarHtml(mvpIdx, 'md', medalRanks) + '<b>' + PLAYERS[mvpIdx] + '</b></div>' +
+               '<div class="hero-s">' + mvpSub + '</div>')
+            : ('<div class="hero-v"><b class="hero-none">–</b></div>' +
+               '<div class="hero-s">아직 입력 전</div>')) +
         '</div>' +
         '<div class="hero-col hero-birdie">' +
           '<div class="hero-k">🐦 버디왕</div>' +
@@ -6232,14 +6410,18 @@ function render() {
     renderSumLuckBox(roundBoard);
     for (let ti = 0; ti < 5; ti++) {
       const th = document.getElementById('sumTh' + ti);
-      if (th) th.innerHTML = avatarHtml(ti, 'xs', medalRanks) + PLAYERS[ti];
+      if (th) {
+        const v54on = v54cfg.members.indexOf(ti) >= 0;
+        th.style.display = v54on ? '' : 'none';
+        if (v54on) th.innerHTML = avatarHtml(ti, 'xs', medalRanks) + PLAYERS[ti];
+      }
     }
 
     const sb = document.getElementById('sumBody');
     sb.textContent = '';
     for (let hh = 1; hh <= 18; hh++) {
       const hd = getHole(hh);
-      const hi = resolveHole(hd.picks);
+      const hi = resolveHole(hd.picks, v54cfg.members, v54cfg.teamMode);
       const hm = mults[hh];
       const tr = document.createElement('tr');
       const tdH = document.createElement('td');
@@ -6254,6 +6436,7 @@ function render() {
       tr.append(tdH, tdM);
 
       for (let pi = 0; pi < 5; pi++) {
+        if (v54cfg.members.indexOf(pi) < 0) continue;
         const td = document.createElement('td');
         const t = hi.resolved[pi];
         const tCh = t === '1' ? '빨' : (t === '2' ? '파' : '');
@@ -6316,6 +6499,7 @@ function render() {
     allDates.forEach(d => {
       const sh = getSheet(d);
       if (!sh || !sh.holes) return;
+      const v54cfg = v54CfgOf(sh);
       const m = [0, 0, 0, 0, 0];
       const w = [0, 0, 0, 0, 0];
       const scMaps = [{}, {}, {}, {}, {}];
@@ -6331,7 +6515,7 @@ function render() {
             }
           }
         }
-        const hi = resolveHole(hd.picks);
+        const hi = resolveHole(hd.picks, v54cfg.members, v54cfg.teamMode);
         if (hd.result === 'D') {
           pl++;
           mult = sh.carry ? mult + 1 : 1;
@@ -6701,7 +6885,7 @@ function render() {
     statusBadge.textContent = '완료';
     statusBadge.className = 'badge ok';
   } else {
-    statusBadge.textContent = (info.c1 + info.c2 + info.cK) + '/4명';
+    statusBadge.textContent = (info.c1 + info.c2 + info.cK) + '/' + v54cfg.pickTarget + '명';
     statusBadge.className = 'badge';
   }
 
@@ -6718,8 +6902,10 @@ function render() {
   const grid = document.getElementById('playersGrid');
   grid.textContent = '';
   PLAYERS.forEach((pName, idx) => {
+    if (v54cfg.members.indexOf(idx) < 0) return;
     const row = document.createElement('div');
     row.className = 'p-row';
+    row.setAttribute('data-pidx', String(idx));
 
     const nameBox = document.createElement('div');
     const nameLine = document.createElement('div');
@@ -6758,10 +6944,10 @@ function render() {
     const autoTeam = info.autoIdx === idx ? info.resolved[idx] : '';
 
     [
-      { code: '1', label: '빨강', full: info.c1 >= 2 },
-      { code: '2', label: '파랑', full: info.c2 >= 2 },
-      { code: 'K', label: '깍두기', full: info.cK >= 1 }
-    ].forEach(opt => {
+      { code: '1', label: '빨강', full: info.c1 >= info.needs['1'] },
+      { code: '2', label: '파랑', full: info.c2 >= info.needs['2'] },
+      { code: 'K', label: '깍두기', full: info.cK >= info.needs.K }
+    ].filter(opt => opt.code !== 'K' || info.needs.K > 0).forEach(opt => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'team-btn';
@@ -6897,11 +7083,12 @@ try {
 } catch (e) {}
 
 /* ⑤ 🥇 아바타 1·2·3위 메달 링 (현재 순위 기준, 완료 홀이 있을 때만) */
-function computeMedalRanks(money, wins, played) {
+function computeMedalRanks(money, wins, played, members) {
   const ranks = [0, 0, 0, 0, 0];
   if (!played || played <= 0) return ranks;
-  const order = [0, 1, 2, 3, 4].sort((a, b) => money[a] - money[b] || wins[b] - wins[a]);
-  for (let pos = 0; pos < 5; pos++) {
+  const mem = (Object.prototype.toString.call(members) === '[object Array]' && members.length >= 2) ? members.slice() : [0, 1, 2, 3, 4];
+  const order = mem.sort((a, b) => money[a] - money[b] || wins[b] - wins[a]);
+  for (let pos = 0; pos < order.length; pos++) {
     let rank = 1;
     for (let j = 0; j < pos; j++) { if (money[order[j]] < money[order[pos]]) rank = j + 2; }
     ranks[order[pos]] = rank;
@@ -6912,10 +7099,11 @@ function medalClass(ranks, idx) {
   const r = ranks ? ranks[idx] : 0;
   return (r >= 1 && r <= 3) ? (' medal-' + r) : '';
 }
-function rankArrayOf(money, wins) {
-  const order = [0, 1, 2, 3, 4].sort((a, b) => money[a] - money[b] || wins[b] - wins[a]);
+function rankArrayOf(money, wins, members) {
+  const mem = (Object.prototype.toString.call(members) === '[object Array]' && members.length >= 2) ? members.slice() : [0, 1, 2, 3, 4];
+  const order = mem.sort((a, b) => money[a] - money[b] || wins[b] - wins[a]);
   const ranks = [0, 0, 0, 0, 0];
-  for (let pos = 0; pos < 5; pos++) {
+  for (let pos = 0; pos < order.length; pos++) {
     let rank = 1;
     for (let j = 0; j < pos; j++) { if (money[order[j]] < money[order[pos]]) rank = j + 2; }
     ranks[order[pos]] = rank;
@@ -6937,14 +7125,14 @@ function computeStandingsUntil(dones, holeLimit, settings) {
       for (let i = 0; i < 5; i++) {
         const tm = hi.resolved[i];
         if (tm === hd.result) wins[i] += 1;
-        else if (tm !== 'K') money[i] += delta;
+        else if (tm === '1' || tm === '2') money[i] += delta;
       }
       mult = 1;
     } else { mult = 1; }
   }
   return { money, wins };
 }
-function tvRankDeltas(dones, settings, curRanks) {
+function tvRankDeltas(dones, settings, curRanks, members) {
   const out = [0, 0, 0, 0, 0];
   const doneHoles = [];
   for (let hh = 1; hh <= 18; hh++) { if (dones[hh]) doneHoles.push(hh); }
@@ -6952,7 +7140,7 @@ function tvRankDeltas(dones, settings, curRanks) {
   const prevDones = dones.slice();
   prevDones[doneHoles[doneHoles.length - 1]] = false;
   const st = computeStandingsUntil(prevDones, 18, settings);
-  const prevRanks = rankArrayOf(st.money, st.wins);
+  const prevRanks = rankArrayOf(st.money, st.wins, members);
   for (let i = 0; i < 5; i++) out[i] = prevRanks[i] - curRanks[i];
   return out;
 }
@@ -6984,8 +7172,7 @@ function showScorePopBadge(sc, idx) {
   const vw = window.innerWidth || 390;
   let x = vw / 2, y = (window.innerHeight || 844) * 0.55;
   try {
-    const rows = document.querySelectorAll('#playersGrid .p-row');
-    const row = rows[idx];
+    const row = document.querySelector('#playersGrid .p-row[data-pidx="' + idx + '"]');
     const target = (row && row.querySelector('.score-sel')) || row;
     if (target) {
       const r = target.getBoundingClientRect();
@@ -7231,8 +7418,7 @@ function launchConfetti() {
 
 function shakeOnion(idx) {
   try {
-    const rows = document.querySelectorAll('#playersGrid .p-row');
-    const row = rows[idx];
+    const row = document.querySelector('#playersGrid .p-row[data-pidx="' + idx + '"]');
     if (!row) return;
     row.classList.remove('onion-shake');
     void row.offsetWidth;
@@ -7289,11 +7475,12 @@ function collectRoundStats() {
   getSheetDates().forEach(d => {
     const sh = getSheet(d);
     if (!sh || !sh.holes) return;
+    const v54cfg = v54CfgOf(sh);
     const m = [0, 0, 0, 0, 0], w = [0, 0, 0, 0, 0], ps = [0, 0, 0, 0, 0], pc = [0, 0, 0, 0, 0], pb = [0, 0, 0, 0, 0];
     let mult = 1, pl = 0;
     for (let hh = 1; hh <= 18; hh++) {
       const hd = sh.holes[hh] || { picks: ['', '', '', '', ''], result: '' };
-      const hi = resolveHole(hd.picks);
+      const hi = resolveHole(hd.picks, v54cfg.members, v54cfg.teamMode);
       const hp = holeParOf(hd, hh);
       if (Array.isArray(hd.scores)) {
         for (let i = 0; i < 5; i++) {
@@ -7575,12 +7762,13 @@ function buildBackupCsvData() {
   sheetDates.forEach(d => {
     const sh = getSheet(d);
     if (!sh || !sh.holes) return;
+    const v54cfg = v54CfgOf(sh);
     const stake = Number(sh.stake) || 2000;
     let mult = 1;
     for (let hh = 1; hh <= 18; hh++) {
       const rawHd = sh.holes[hh];
       const hd = rawHd || { picks: ['', '', '', '', ''], result: '' };
-      const hi = resolveHole(hd.picks);
+      const hi = resolveHole(hd.picks, v54cfg.members, v54cfg.teamMode);
       const hm = mult;
       const anyPick = (hi.c1 + hi.c2 + hi.cK) > 0;
       const anyScore = Array.isArray(hd.scores) && hd.scores.some(s => !!s);
@@ -7843,8 +8031,30 @@ function setHolePar(p) {
 });
 
 /* --- v36: 골프장 이름 입력 (2안 — Par 줄 한 줄 배치) · v37 골프존 실제 코스 자동완성 + 1홀 전용 입력 · v38 커스텀 터치 자동완성 드롭다운 + 한글 검색 보강 --- */
-var COURSE_LIST = ["가야 CC", "가평 베네스트 CC", "경산 GGC", "경주 GGC", "경주신라 CC", "골드레이크 CC", "골프존 이벤트 CC", "골프존카운티 감포", "골프존카운티 구미", "골프존카운티 드래곤", "골프존카운티 사천", "골프존카운티 선산", "골프존카운티 순천", "골프존카운티 안성H", "골프존카운티 안성W", "골프존카운티 오라", "골프존카운티 진천", "골프존카운티 청통", "골프존카운티 파3 CC", "골프존카운티 화랑", "골프존카운티경남", "골프존카운티더골프", "골프존카운티무주", "골프존카운티영암45", "골프존카운티천안", "광주 무등 GGC", "구니 CC", "기흥 CC", "김제 스파힐스 CC", "나주 GGC", "남서울 CC", "남춘천 CC", "내장산 CC", "노벨 CC", "뉴서울 CC", "뉴코리아 CC", "다산베아채 CC", "다이아몬드 CC", "대관령 힐스 GGC", "더 그레이스 CC", "더 시에나 CC", "더 시에나 제주 CC", "더헤븐 CC", "동경 가상 CC", "동원썬밸리 CC", "동훈힐마루 CC", "디하이츠클락", "라싸 GC", "라온 GC", "라헨느 CC", "레이크데일", "레이크뷰 파3 CC", "레이크사이드 CC", "레이크우드 CC", "렉스필드 CC", "로얄링스 CC", "로얄포레", "롯데렌터카 GTOUR", "롯데스카이힐 김해 CC", "롯데스카이힐 성주 CC", "롯데스카이힐 제주 CC", "리베라 CC", "리오 GCC", "마론 CC", "마론 뉴데이 CC", "마스터즈 제주 GGC", "마스터즈클럽 L프로", "마스터즈클럽 레이크 CC", "마스터즈클럽 마운틴 CC", "마스터즈클럽 밸리 CC", "마스터즈클럽 아일랜드 CC", "마스터즈클럽 포레스트 CC", "마스터피스 CC", "마에스트로 CC", "마이다스레이크 이천", "마이다스밸리 청평 GC", "모나크 CC", "몽베르 CC", "무안 CC", "무안클린밸리 CC", "미션힐스 노먼", "백제 CC", "베뉴지 CC", "베어즈베스트 청라 GC", "베이스타즈 CC", "벨라45 CC", "보성", "부곡 CC", "부산 CC", "북사천 GGC", "블랙밸리 CC", "블랙스톤 벨포레 CC", "블랙스톤 이천", "블랙스톤 제주", "블루베이포항", "블루원 디아너스", "블루원 상주", "블루원 용인", "블루헤런", "비발디파크 CC", "비에이비스타 CC", "비전힐스 CC", "사우스스프링스 CC", "사이프러스 GC", "샤인데일 CC", "서산수 골프앤리조트", "서서울 CC", "서울한양 CC", "서원밸리 CC", "서원힐스 CC", "세븐밸리 컨트리클럽&리조트", "세이지우드 홍천", "세일 CC", "세종 에머슨 CC", "소노펠리체 CC 델피노", "소피아그린 CC", "송추 CC", "숏앤롱 파3 CC", "순천 GGC", "스릭슨 브레이브 CC", "스카이72 GC", "스카이밸리 CC", "스카이뷰", "스프링데일 CC", "써닝포인트 CC", "써미트 CC", "아난티 남해 CC", "아난티 클럽 제주", "아덴힐 골프클럽 Q", "아델스코트 CC", "아도니스 CC", "아리스타 CC", "아리지 CC", "아시아나 CC", "아크로 CC", "안동레이크 GC", "안양 CC", "양산 CC", "양지파인 골프클럽", "양평 TPC", "어등산 CC", "에덴밸리 CC", "에비앙리조트 골프코스", "에스파크 CC", "에코랜드 GC", "엠스클럽 의성", "여수시티파크", "여주 캐슬 GGC", "오션힐스 영천 CC", "오션힐스 청도 GC", "오션힐스포항 CC", "오아시스와일드", "오크밸리 CC", "옥스필드 CC", "용인 CC", "용평 버치힐 GC", "울산 CC", "웅포 CC", "원더클럽떼제베", "원더클럽신라", "웰링턴 CC", "윈체스트 GC", "은화삼 CC", "의성 GGC", "이글릿지 CC", "이븐데일", "이스트밸리 CC", "이스트힐 CC", "이지스카이 CC", "인터불고경산 CC", "일레븐 CC", "일죽 썬밸리 CC", "자유로 CC", "자유로 CC 대한민국", "자유로 CC 민국통일", "장수 CC", "잭니클라우스 GC", "정선 마운틴 GGC", "젠스필드 CC", "지산 CC", "지투어가든", "진천밸리 GGC", "참밸리 CC", "청룡백호", "청우 CC", "춘천 마스터즈 GGC", "충무가야", "칼레이트 CC", "캐슬렉스제주 GC", "캐슬파인 GC", "코스카 CC", "크라운 CC", "크리스탈밸리 CC", "클락코리아 CC", "클럽나인브릿지", "클럽디거창", "클럽디금강", "클럽모우 CC", "킹즈락 CC", "타니 CC", "타미우스 GC", "타이거 CC", "태인 CC", "테디밸리 CC", "통영 동원로얄 CC", "트리니티클럽", "트윈도브스 골프클럽", "티클라우드 CC", "파가니카 CC", "파인리즈 CC", "페럼클럽", "포레스트힐 CC", "포천힐스 CC", "프라데라 CC", "프리스틴밸리 GC", "프린세스 GC", "플라자CC 용인", "피닉스골프리조트 챔피언코스", "핀크스 GC", "하이원 CC", "한림용인 CC", "한맥 CC 노블리아", "한원 CC", "한탄강 CC", "함평엘리체 CC", "합천 GGC", "해남 비치 GGC", "해비치 CC 제주", "해비치서울", "해솔리아 CC", "해슬리나인브릿지 CC", "해운대 CC", "해피니스 CC", "화산 CC", "화성상록 GC", "360도 CC", "88 CC", "GGC 파3 CC", "GTOUR 마운틴", "GTOUR 힐", "JNJ", "KN Golf Links", "58 GC", "Acro CC", "Adelscott CC", "Ak Chin Southern Dunes", "Akagi CC", "Alpensia 700", "Alpine Golf Club", "Anegasaki CC", "Aoshima G.C", "Apex Challenge Golf Club", "Ariji CC", "Aroma Tianjin Golf Club", "Ashitaka Six Hundred Club", "Aviara Golf Club", "Bay Hill Club & Lodge", "Bear Creek GC", "Beijing Orient Pearl C.C", "Beijing Orient Tianxing CC", "Beijing Tian an Holiday Golf Club", "Beppu GC", "Bethpage Black Golf Course", "Bomun GC", "Bora CC", "Bosung CC", "Bugok CC", "Casa de Campo - Teeth of the Dog", "Castle Pine GC", "Castlex Jeju GC", "Celtic Manor Resort - 2010 Course", "Celtic Manor Resort - Roman Road Course", "Celtic Manor Resort - The Montgomerie Course", "Clearwaterbay GCC HK", "Cog Hill Golf and CC", "Colorado Golf Club", "Dae Young Base CC", "Daeho Danyang CC", "Dai Hakone CC", "Dongfang Xiamen GC", "Dongwon Sun Valley CC", "Dumbarnie Links", "East Hill CC", "Eden Valley Resort", "El Camaleon Mayakoba GC", "Emerson Golf Club", "Evendale Golf & Resort", "Evian Resort Golf Club", "Forest Dunes Golf Club", "Forest Dunes The Loop - Black", "Forest Dunes The Loop - Red", "Forest Hill CC", "Fuji GC", "Gochang CC", "Gold Lake CC", "Golden Bay Golf Course", "Golf Club Q", "Golfzon County Anseong H", "Golfzon County Anseong W", "Golfzon County Gumi", "Golfzon County Hwarang", "Golfzon County Jincheon", "Golfzon County Suncheon", "Golfzon County Sunsan", "Golfzon County Sunwoon", "Grandee Hamanako", "Great Oaks Country Club", "Gwangneung Forest CC", "Haevichi CC", "Haevichi Jeju CC", "Hainan Clearwater Bay Course A", "Hallim Yongin CC", "Hanmaek CC & Noblia", "Hantan River CC", "Hanwon CC", "Harbour Town GL", "Hidden Grace Golf Club - A Course", "Hidden Grace Golf Club - B Course", "High 1 Resort", "Hokkaido CC - Onuma Course", "Hokkaido Classic Golf club", "Horai CC", "Hsin Yi Golf Club", "Hunan Taohuayuan International GC", "Imperial Lake CC", "Inter-Burgo Gyeongsan CC", "Ishioka Golf Club", "Iwate Numakunai CC", "J-Golf Kasumigaura", "Jingshanhu Golf Club", "Jingyuetan Golf Course", "Jungbu CC", "Karuizawa 72 Golf – East", "Karuizawa 72 Golf – North", "Karuizawa Kogen GC", "Katayamazu - Hakusan", "Katsura Golf Club", "Kawaguchiko CC", "Kawana Hotel GC - Fuji Course", "Kedouin GC", "Kiawah Island - Ocean Course", "Kingsbarns Golf Links", "Kintetsu Kashikojima", "Kobe Pine Woods GC", "Kochi Kuroshio CC", "Kochi Kuroshio Nanryu - Taiheiyo Course", "Kumamoto Kuko CC", "Kuni CC", "La Reine Resort", "Lahinch Golf Club", "Lake Forest - Century", "Lake Hills Jeju CC", "Languang Grand Hill International GC", "Le Triomphe GC", "Leaders CC", "Leo Palace Resort Club", "Life Best CC", "Lions Country Club", "Long Thanh Golf Club", "Lost Valley GC", "Lotte Sky Hill Seongju CC", "Manju GC", "Maple point Golf club", "Marco Simone Golf & Country Club", "Marina Bay Golf Course", "Masters Club Island CC", "Mauna Ocean Resort", "Miho Golf Club", "Mission Hills - Dongguan Norman", "Mission Hills - Dongguan Olazabal", "Mission Hills - Dongguan Rose Poulter", "Mission Hills - Haikou Double Pin", "Mission Hills - Haikou Sandbelt", "Mission Hills - Haikou Stepping Stone", "Mission Hills Dongguan - Annika", "Mission Hills Dongguan- Leadbetter", "Mission Hills Haikou-Blackstone", "Mission Hills Haikou-Meadow Links Course", "Mission Hills Haikou-Shadow Dunes Course", "Mission Hills Haikou-Stone Quarry Course", "Mission Hills Haikou-The preserve Course", "Mission Hills Haikou-The Vintage Course", "Mission Hills Shenzhen - Faldo Course", "Mission Hills Shenzhen - Vijay", "Mission Hills Shenzhen - World Cup", "Mission Hills Shenzhen – Pete Dye Course", "Mission Hills Shenzhen – Zhang Lian Wei Course", "Mission Hills Shenzhen-Els Course", "Mission Hills Shenzhen-Ozaki Course", "Mission Hills-Lava Fields course", "Moscow City Golf Club", "Muan CC (East)", "Muan CC (South)", "Muan CC (West)", "Musashigaoka GC", "Namchon CC", "Namyeoju GC", "Narashino CC", "Narita Fair Field GC", "Narusawa GC", "National Golf Country Club", "New Springville CC", "New York Central Park Golf Club", "Nishi Nasno CC", "Nobel CC", "Northern Arc GC", "Ocean Beach CC", "Ocean Hills CC", "Ocean Hills Cheongdo GC", "Old Head Golf Links", "Onotoyo GC", "Oregon Golf Club", "Orient NingBo C.C", "Oxfield CC", "Paramount CC", "Park Valley GC", "Pebble Beach Del Monte", "Pebble Beach Golf Links", "Pebble Beach Spanish Bay", "PGA National - The Champion", "PGA National - The Estate", "PGA National - The Fazio", "PGA National - The Palmer", "PGA National - The Squire", "PGA West - Mountain", "PGA West - Nicklaus Tournament", "PGA West - Stadium", "PGM Golf Resort Okinawa", "Phoenix Country Club", "Phoenix Golf Resort Champion course", "Phoenix Golf Resort Dragon Course", "Phoenix Golf Resort Phoenix course", "Phoenix Park CC", "Pinx GC", "Plaza CC", "Pohang CC", "Poppy Hills Golf Course", "Pradera Verde Golf & Country Club", "Prairie Dunes Country Club", "Prince's Golf Club", "Princess GC", "Purunsol GC", "Putian Mazu GC", "Quail Hollow Club", "Rags Advantures", "Raon GC", "Real Club Valderrama", "Regus Crest GC", "Remedy Oak", "Reunion GC - Jack Nicklaus", "Reunion GC - Palmer", "Reunion GC - Watson", "Rifu Golf Club", "Rio GGC", "Robotron Ridge Golf Club", "Rope Club", "Royal Aberdeen GC", "Royal Birkdale", "Royal Dornoch Golf Club", "Royal Portrush Golf Club - Dunluce Links", "Sante Hill Iksan CC", "Sawara CC", "Segovia Golf Club", "Sendai Hills Hotel & Golf Club", "SeoSeoul CC", "Seoul City Virutal CC", "Seta GC - North Course", "Shenzhou Peninsula - Dunes East", "Shenzhou Peninsula - Dunes West", "Shinyo CC", "Sir James CC", "Sky Valley CC", "Sobu Country Club - Sobu", "Solmoro CC", "Sophia Green CC", "Spyglass Hill Golf course", "St Andrews Jubilee Course", "St Andrews Links - Old Course", "St Andrews New Course", "St. Creek Golf club", "Stoke Park Golf Club", "Sun Hills Country Club EAST", "Sun Hills Country Club WEST", "Sun Royal Golf Club", "Sunrise GCC", "Taein CC", "Taiheiyo Club - Gotemba", "Taishi CC", "Tameus Golf & Village", "Tani CC", "Tee Cloud CC", "TGV CC", "The Class", "The Cove Club at Cabo del Sol", "The Hong Kong GC - Eden Course", "The Hong Kong GC - New Course", "The Hong Kong GC - Old Course", "The K Club - Palmer North", "The K Club - Palmer South", "The North Country GC", "The Ocean Course at Hokuala", "The Southern Links GC", "Tobacco Road CC", "Tokyo City Virtual CC", "Topwin Golf and Country Club", "Tosa CC", "Troon North GC - Monument", "Troon North GC - Pinnacle", "Trump National Colts Neck", "Trump National GC Bedminster Old", "Turnberry GC - Ailsa", "Twin Doves Golf Club", "Vidanta Vallarta - Nayar", "Vidanta Vallarta - Norman Signature", "Wakagi Golf Club", "West Ocean CC", "Westlake International Golf & Country Club", "Whippoorwill Club", "World Golf village - King & Bear Course", "World Golf village - Slammer & Squire Course", "Yamanohara GC", "Yangpyung TPC GC", "Yendung Resort & Golf Club", "Yeojoo CC", "Yonex CC", "Yongin CC", "YongPyong Birch Hill GC"];
-var COURSE_POPULAR = ["스카이뷰", "더 시에나 CC", "블랙스톤 이천", "블랙스톤 제주", "블루원 용인", "블루헤런", "하이원 CC", "동원썬밸리 CC", "이지스카이 CC", "부산 CC", "일죽 썬밸리 CC", "골드레이크 CC", "용평 버치힐 GC", "남춘천 CC", "레이크사이드 CC"];
+var V54_COURSE_BOOT = ["스카이뷰", "더 시에나 CC", "블랙스톤 이천", "블랙스톤 제주", "블루원 용인", "블루헤런", "하이원 CC", "동원썬밸리 CC", "이지스카이 CC", "부산 CC", "일죽 썬밸리 CC", "골드레이크 CC", "용평 버치힐 GC", "남춘천 CC", "레이크사이드 CC", "용원GC"];
+var COURSE_LIST = V54_COURSE_BOOT.slice();
+var V54_COURSES_STATE = 0; /* 0=미로드 · 1=로드중 · 2=완료 — 골프장 입력/검색 때 assets/courses.json 지연 로딩 */
+function v54LoadCourseList(cb) {
+  if (V54_COURSES_STATE === 2) { if (cb) cb(); return; }
+  if (V54_COURSES_STATE === 1) { if (cb) setTimeout(cb, 150); return; }
+  V54_COURSES_STATE = 1;
+  try {
+    fetch('assets/courses.json', { cache: 'force-cache' })
+      .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+      .then(function (arr) {
+        if (Array.isArray(arr) && arr.length > 1000) {
+          var list = arr.slice();
+          if (list.indexOf('용원GC') < 0) list.unshift('용원GC');
+          window.COURSE_LIST = list;
+          COURSE_LIST = list;
+          V54_COURSES_STATE = 2;
+        } else { V54_COURSES_STATE = 0; }
+        if (cb) cb();
+      })
+      .catch(function () { V54_COURSES_STATE = 0; if (cb) cb(); });
+  } catch (e) { V54_COURSES_STATE = 0; if (cb) cb(); }
+}
+var COURSE_POPULAR = ["스카이뷰", "더 시에나 CC", "블랙스톤 이천", "블랙스톤 제주", "블루원 용인", "블루헤런", "하이원 CC", "동원썬밸리 CC", "이지스카이 CC", "부산 CC", "일죽 썬밸리 CC", "골드레이크 CC", "용평 버치힐 GC", "남춘천 CC", "레이크사이드 CC", "용원GC"];
 var courseDdItems = [];
 var courseDdIndex = -1;
 var courseDdLastPick = 0;
@@ -7880,7 +8090,7 @@ function searchCourseList(query, limit) {
   if (!q) {
     recent.forEach(function (c) { if (out.length < limit) out.push(c); });
     COURSE_POPULAR.forEach(function (c) {
-      if (out.length < limit && all.indexOf(c) >= 0 && out.indexOf(c) < 0) out.push(c);
+      if (out.length < limit && out.indexOf(c) < 0) out.push(c);
     });
     all.forEach(function (c) { if (out.length < limit && out.indexOf(c) < 0) out.push(c); });
   } else {
@@ -7939,6 +8149,15 @@ function updateCourseDropdown(query, focusActive) {
   if (!el || !dd) return;
   if (el.disabled || el.readOnly) { hideCourseDropdown(); return; }
   var q = (query === undefined || query === null) ? el.value : query;
+  if (typeof v54LoadCourseList === 'function' && V54_COURSES_STATE === 0) {
+    v54LoadCourseList(function () {
+      try {
+        var el2 = document.getElementById('courseInput');
+        var dd2 = document.getElementById('courseDropdown');
+        if (el2 && dd2 && !dd2.hidden && document.activeElement === el2) updateCourseDropdown(el2.value, false);
+      } catch (e) {}
+    });
+  }
   var res = searchCourseList(q, 15);
   dd.textContent = "";
   courseDdItems = res;
@@ -8125,6 +8344,7 @@ function updateCourseDropdown(query, focusActive) {
 /* --- 4번: 오늘의 운빨 지수 (0~100%) --- */
 function computeRoundBoard(date) {
   const sh = getSheet(date);
+  const v54cfg = v54CfgOf(sh);
   const stake = (sh && Number(sh.stake)) || 2000;
   const carry = sh ? sh.carry !== false : true;
   const money = [0, 0, 0, 0, 0], wins = [0, 0, 0, 0, 0];
@@ -8135,7 +8355,7 @@ function computeRoundBoard(date) {
     const hd = (sh && sh.holes && sh.holes[hh]) ? sh.holes[hh] : { picks: ['', '', '', '', ''], scores: ['', '', '', '', ''], result: '' };
     const hp = holeParOf(hd, hh);
     roundPar += hp;
-    const hi = resolveHole(hd.picks);
+    const hi = resolveHole(hd.picks, v54cfg.members, v54cfg.teamMode);
     if (Array.isArray(hd.scores)) {
       for (let i = 0; i < 5; i++) {
         const scv = hd.scores[i] || '';
@@ -8143,7 +8363,7 @@ function computeRoundBoard(date) {
           const dv = SCORE_PAR_MAP[scv];
           parDelta[i] += dv; parCnt[i]++; parBase[i] += hp;
           if (dv < 0) luckStats[i].birdies++;
-          if (dv >= 2) luckStats[i].onions++;
+          if (isOnionScoreName(scv)) luckStats[i].onions++;
         }
       }
     }
@@ -8204,7 +8424,7 @@ function computeRoundBoard(date) {
     return { hasData: hasData, score: score, label: label, k: st.k, bigW: st.bigW, bigL: st.bigL, bigTot: st.bigTot, draws: st.draws, losses: st.losses, wins: st.wins, birdies: st.birdies, onions: st.onions, teamHoles: st.teamHoles, drawDef: drawDef };
   });
   const strokes = [0, 1, 2, 3, 4].map(i => (parCnt[i] > 0 ? parBase[i] + parDelta[i] : null));
-  return { date: date, stake: stake, carry: carry, played: played, money: money, wins: wins, parDelta: parDelta, parCnt: parCnt, parBase: parBase, strokes: strokes, luck: luck, roundPar: roundPar, course: (sh && sh.course) ? sh.course : '', hasSheet: !!(sh && sh.holes) };
+  return { date: date, stake: stake, carry: carry, played: played, money: money, wins: wins, parDelta: parDelta, parCnt: parCnt, parBase: parBase, strokes: strokes, luck: luck, roundPar: roundPar, course: (sh && sh.course) ? sh.course : '', hasSheet: !!(sh && sh.holes), members: v54cfg.members, teamMode: v54cfg.teamMode };
 }
 /* ===== v37: 🏅 가족 기네스북 (명예의 전당) — 모든 날짜 시트 합산 자동 계산 ===== */
 function isOnionScoreName(sc) {
@@ -8420,7 +8640,7 @@ function renderSumLuckBox(board) {
   s.textContent = '깍두기·배판 승률·무승부 방어율·버디/양파';
   head.append(t, s);
   wrap.appendChild(head);
-  const order = [0, 1, 2, 3, 4].sort((a, b) => {
+  const order = (board.members || [0, 1, 2, 3, 4]).slice().sort((a, b) => {
     const av = board.luck[a].hasData ? board.luck[a].score : -1;
     const bv = board.luck[b].hasData ? board.luck[b].score : -1;
     return bv - av;
@@ -8806,11 +9026,14 @@ const SHARE_APP_URL = 'https://mh7599-hash.github.io/hyunbin-golf/';
 
 function buildSettleText() {
   const { settings, money, wins } = computeAll();
+  const mem = v54CfgOf(getSheet(settings.date)).members;
+  const inMem = i => mem.indexOf(i) >= 0;
   const parDelta = [0, 0, 0, 0, 0];
   const parCnt = [0, 0, 0, 0, 0];
   for (let hh = 1; hh <= 18; hh++) {
     const hd = getHole(hh);
     for (let pi = 0; pi < 5; pi++) {
+      if (!inMem(pi)) continue;
       const scv = (hd.scores && hd.scores[pi]) || '';
       if (scv && (scv in SCORE_PAR_MAP)) {
         parDelta[pi] += SCORE_PAR_MAP[scv];
@@ -8819,17 +9042,18 @@ function buildSettleText() {
     }
   }
   let minPar = Infinity;
-  for (let i = 0; i < 5; i++) { if (parCnt[i] > 0 && parDelta[i] < minPar) minPar = parDelta[i]; }
+  for (let i = 0; i < 5; i++) { if (inMem(i) && parCnt[i] > 0 && parDelta[i] < minPar) minPar = parDelta[i]; }
   let maxPay = 0;
-  for (let i = 0; i < 5; i++) { if (money[i] > maxPay) maxPay = money[i]; }
+  for (let i = 0; i < 5; i++) { if (inMem(i) && money[i] > maxPay) maxPay = money[i]; }
   const scoreKings = [];
   const moneyKings = [];
   for (let i = 0; i < 5; i++) {
+    if (!inMem(i)) continue;
     if (parCnt[i] > 0 && parDelta[i] === minPar) scoreKings.push(PLAYERS[i] + ' (' + fmtParDelta(parDelta[i], parCnt[i]) + ')');
     if (maxPay > 0 && money[i] === maxPay) moneyKings.push(PLAYERS[i] + ' (' + money[i].toLocaleString('ko-KR') + '원)');
   }
-  const totalPot = money.reduce((a, b) => a + b, 0);
-  const order = [0, 1, 2, 3, 4].sort((a, b) => money[a] - money[b] || wins[b] - wins[a]);
+  const totalPot = mem.reduce((a, i) => a + (money[i] || 0), 0);
+  const order = mem.slice().sort((a, b) => money[a] - money[b] || wins[b] - wins[a]);
   const lines = [];
   lines.push('[⛳ 현빈미연일 골프 · ' + settings.date + ' 결과]');
   lines.push('👑 오늘의 스코어왕: ' + (scoreKings.length ? scoreKings.join(', ') : '기록 없음'));
@@ -8993,7 +9217,7 @@ function renderSheetBar(activeDate) {
   const addBtn = document.createElement('button');
   addBtn.type = 'button';
   addBtn.className = 'sheet-add';
-  addBtn.textContent = '+ 시트 추가';
+  addBtn.textContent = '+ 시트';
   const addInp = document.createElement('input');
   addInp.type = 'date';
   addInp.value = todayStr();
@@ -9022,7 +9246,8 @@ function renderSheetBar(activeDate) {
     delBtn.type = 'button';
     delBtn.className = 'sheet-add';
     delBtn.style.cssText = 'color:#BE123C;border-color:rgba(244,114,182,0.45);';
-    delBtn.textContent = '× ' + activeDate.slice(5).replace('-', '/') + ' 삭제';
+    delBtn.textContent = '× ' + activeDate.slice(5).replace('-', '/');
+    delBtn.setAttribute('aria-label', activeDate.slice(5).replace('-', '/') + ' 시트 삭제');
     delBtn.onclick = () => {
       clearAutoAdvance();
       document.getElementById('delSheetText').textContent = activeDate.slice(5).replace('-', '/') + ' 시트를 삭제할까요?';
@@ -9097,7 +9322,7 @@ function openPinModal() {
 document.getElementById('pinConfirmBtn').onclick = () => {
   const val = (document.getElementById('pinInput').value || '').trim();
   if (val !== getLockPin()) {
-    document.getElementById('pinErr').textContent = '비밀번호가 맞지 않아요. (기본 PIN 0000)';
+    document.getElementById('pinErr').textContent = '비밀번호가 맞지 않아요.';
     return;
   }
   const s = getSettings();
@@ -9171,7 +9396,7 @@ function getNextMeetDate() {
   let best = '';
   getSheetDates().forEach(d => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
-    if (d > today && (!best || d < best)) best = d;
+    if (d >= today && (!best || d < best)) best = d;
   });
   return best;
 }
@@ -9534,16 +9759,28 @@ function playRandomDrawVoice(mult) {
 
 let isShuffling = false;
 function shufflePool() {
-  const pool = ['1', '1', '2', '2', 'K'];
+  const cfg = v54CurrentCfg();
+  const pool = [];
+  for (let i = 0; i < cfg.needs['1']; i++) pool.push('1');
+  for (let i = 0; i < cfg.needs['2']; i++) pool.push('2');
+  for (let i = 0; i < cfg.needs.K; i++) pool.push('K');
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     const tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
   }
-  return pool;
+  const idxs = cfg.members.slice();
+  for (let i = idxs.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = idxs[i]; idxs[i] = idxs[j]; idxs[j] = tmp;
+  }
+  const out = ['', '', '', '', ''];
+  idxs.forEach((mi, k) => { out[mi] = pool[k] || ''; });
+  return out;
 }
 function previewShuffleFrame(pool) {
   const rows = document.querySelectorAll('#playersGrid .p-row');
-  rows.forEach((row, idx) => {
+  rows.forEach((row, pos) => {
+    const idx = row.getAttribute('data-pidx') !== null ? Number(row.getAttribute('data-pidx')) : pos;
     const btns = row.querySelectorAll('.team-btn');
     btns.forEach(b => {
       b.classList.remove('sel-1', 'sel-2', 'sel-k', 'auto-1', 'auto-2', 'auto-k');
@@ -9733,10 +9970,11 @@ function computeCareerLedger() {
     rounds++;
     holes += (b.played || 0);
     const dayWins = [0, 0, 0, 0, 0], dayLoss = [0, 0, 0, 0, 0], dayDraw = [0, 0, 0, 0, 0], dayK = [0, 0, 0, 0, 0];
+    const v54cfg = v54CfgOf(sh);
     for (let hh = 1; hh <= 18; hh++) {
       const hd = sh.holes[hh];
       if (!hd) continue;
-      const hi = resolveHole(Array.isArray(hd.picks) ? hd.picks : []);
+      const hi = resolveHole(Array.isArray(hd.picks) ? hd.picks : [], v54cfg.members, v54cfg.teamMode);
       const rr = hd.result || '';
       if (Array.isArray(hd.scores)) {
         for (let i = 0; i < N; i++) {
@@ -10267,11 +10505,12 @@ function openPlayerModal(idx, noSound) {
   getSheetDates().forEach(d => {
     const sh = getSheet(d);
     if (!sh || !sh.holes) return;
+    const v54cfg = v54CfgOf(sh);
     const m = [0, 0, 0, 0, 0], w = [0, 0, 0, 0, 0];
     let mult = 1, pl = 0;
     for (let hh = 1; hh <= 18; hh++) {
       const hd = sh.holes[hh] || { picks: ['', '', '', '', ''], result: '' };
-      const hi = resolveHole(hd.picks);
+      const hi = resolveHole(hd.picks, v54cfg.members, v54cfg.teamMode);
       if (hd.result === 'D') { pl++; mult = sh.carry ? mult + 1 : 1; }
       else if (hi.valid && (hd.result === '1' || hd.result === '2')) {
         pl++;
@@ -10464,7 +10703,7 @@ document.getElementById('doResetBtn').onclick = () => {
   holeEditKey = '';
   const s = getSettings();
   pushUndo();
-  { const curSh = getSheet(s.date) || {}; saveSheet(s.date, { stake: s.stake, carry: s.carry, course: curSh.course || '', meetupTime: curSh.meetupTime || '', holes: {} }); }
+  { const curSh = getSheet(s.date) || {}; saveSheet(s.date, { stake: s.stake, carry: s.carry, course: curSh.course || '', meetupTime: curSh.meetupTime || '', members: curSh.members, teamMode: curSh.teamMode, holes: {} }); }
   for (let i = 1; i <= 18; i++) store.removeItem('hole_' + i);
   currentHole = 1;
   sess.setItem('currentHole', '1');
@@ -10543,10 +10782,11 @@ function renderTv() {
   const liveHole = tvFindLiveHole(dones);
   const h = (tvPreviewHole !== null && tvPreviewHole >= 1 && tvPreviewHole <= 18) ? tvPreviewHole : liveHole;
   const isPreview = h !== liveHole;
+  const tvCfg = v54CurrentCfg();
   /* v43: 🥇 메달 링 + ▲▼ 순위 등락 */
-  const tvMedalRanks = computeMedalRanks(money, wins, played);
-  const tvCurRanks = rankArrayOf(money, wins);
-  const tvDeltas = tvRankDeltas(dones, settings, tvCurRanks);
+  const tvMedalRanks = computeMedalRanks(money, wins, played, tvCfg.members);
+  const tvCurRanks = rankArrayOf(money, wins, tvCfg.members);
+  const tvDeltas = tvRankDeltas(dones, settings, tvCurRanks, tvCfg.members);
 
   const dateEl = document.getElementById('tvDate');
   if (dateEl) {
@@ -10636,7 +10876,7 @@ function renderTv() {
     let sum = 0, cnt = 0;
     members.forEach(i => { const p = tvParOf((data.scores && data.scores[i]) || ''); if (p !== null) { sum += p; cnt++; } });
     let sumTxt = '';
-    if (team !== 'K' && cnt > 0) sumTxt = '합계 ' + (sum + cnt * data.par) + '타 (' + tvSigned(sum) + (cnt < 2 ? ' · ' + cnt + '/2' : '') + ')';
+    if (team !== 'K' && cnt > 0) sumTxt = '합계 ' + (sum + cnt * data.par) + '타 (' + tvSigned(sum) + (cnt < info.needs[team] ? ' · ' + cnt + '/' + info.needs[team] : '') + ')';
     const st = team === 'K' ? 'kkak' : stateOf(team);
     let cards;
     if (members.length === 0) {
@@ -10663,7 +10903,7 @@ function renderTv() {
     resHtml = ico3('eq') + '<span>무승부!' + after + '</span>';
   } else if (!info.valid) {
     resCls = 'tv-res-wait';
-    resHtml = ico3('dice') + '<span>' + (picked === 0 ? '편 뽑는 중' : '편 뽑는 중… ' + picked + '/4명') + '</span>';
+    resHtml = ico3('dice') + '<span>' + (picked === 0 ? '편 뽑는 중' : '편 뽑는 중… ' + picked + '/' + (info.needs['1'] + info.needs['2'] + info.needs.K - 1) + '명') + '</span>';
   } else {
     resCls = 'tv-res-wait';
     resHtml = ico3('hourglass') + '<span>스코어 입력 중…</span>';
@@ -10681,14 +10921,14 @@ function renderTv() {
       '<div class="tv-result ' + resCls + '">' + resHtml + '</div>' +
       teamBlock('1', '빨강팀') +
       teamBlock('2', '파랑팀') +
-      teamBlock('K', '깍두기');
+      (info.needs.K > 0 ? teamBlock('K', '깍두기') : '');
   }
 
   /* ---- 오른쪽 패널: 오늘의 실시간 순위 ---- */
   const sideEl = document.getElementById('tvSideBoard');
   if (sideEl) {
     const todayPot = money.reduce((a, b) => a + b, 0);
-    const order = [0, 1, 2, 3, 4].sort((a, b) => money[a] - money[b] || wins[b] - wins[a]);
+    const order = tvCfg.members.slice().sort((a, b) => money[a] - money[b] || wins[b] - wins[a]);
     let rows = '';
     order.forEach((idx, pos) => {
       let rank = 1;
@@ -10755,7 +10995,7 @@ function renderTv() {
       const aria = i + '홀 ' + label + ' · 빨강팀 ' + (t1.length ? t1.join(' ') : '없음') + ' · 파랑팀 ' + (t2.length ? t2.join(' ') : '없음') + ' · 깍두기 ' + (tk.length ? tk.join(' ') : '없음');
       cells += '<button type="button" class="' + cls + '" data-hole="' + i + '" aria-label="' + aria + '">' +
         '<span class="tv-htop"><span class="tv-hno">' + i + '<i>H</i></span><span class="tv-hres">' + label + '</span>' + (hm > 1 ? '<span class="tv-hmult">' + hm + 'x</span>' : '') + '</span>' +
-        '<span class="tv-hteams"><span class="tv-hred">' + ico3('team-1', 'tv-hico') + n1 + '</span><span class="tv-hblue">' + ico3('team-2', 'tv-hico') + n2 + '</span><span class="tv-hkkak">' + ico3('kkak', 'tv-hico') + nk + '</span></span>' +
+        '<span class="tv-hteams"><span class="tv-hred">' + ico3('team-1', 'tv-hico') + n1 + '</span><span class="tv-hblue">' + ico3('team-2', 'tv-hico') + n2 + '</span>' + (hi.needs.K > 0 ? '<span class="tv-hkkak">' + ico3('kkak', 'tv-hico') + nk + '</span>' : '') + '</span>' +
         '</button>';
     }
     holesEl.innerHTML =
@@ -10866,11 +11106,13 @@ function v51CastOpening(h, data, info, mult, stake) {
   const r1 = v51TeamMembers(info, '1'), b1 = v51TeamMembers(info, '2'), k1 = v51TeamMembers(info, 'K');
   if (!info.valid) {
     const picked = info.c1 + info.c2 + info.cK;
-    return v51Rand(V51_CAST.intro) + ' ' + h + '홀 편 뽑는 중! 지금 ' + picked + '/4명… ' + v51Rand(V51_CAST.tailOpen);
+    const tgt = (info.needs ? (info.needs['1'] + info.needs['2'] + info.needs.K - 1) : 4);
+    return v51Rand(V51_CAST.intro) + ' ' + h + '홀 편 뽑는 중! 지금 ' + picked + '/' + tgt + '명… ' + v51Rand(V51_CAST.tailOpen);
   }
   if (data.result === '1' || data.result === '2' || data.result === 'D') return v51CastResult(h, data, info, mult, stake);
   const multTxt = mult > 1 ? (' · ' + mult + '배 배판') : '';
-  return v51Rand(V51_CAST.intro) + ' ' + h + '홀 시작! 판돈 ' + v51Money(stake * mult) + multTxt + '. 빨강 ' + v51NamesTxt(r1) + ' vs 파랑 ' + v51NamesTxt(b1) + ', 깍두기 ' + v51NamesTxt(k1) + '! ' + v51Rand(V51_CAST.tailOpen);
+  const kTxt = k1.length ? (', 깍두기 ' + v51NamesTxt(k1)) : '';
+  return v51Rand(V51_CAST.intro) + ' ' + h + '홀 시작! 판돈 ' + v51Money(stake * mult) + multTxt + '. 빨강 ' + v51NamesTxt(r1) + ' vs 파랑 ' + v51NamesTxt(b1) + kTxt + '! ' + v51Rand(V51_CAST.tailOpen);
 }
 function v51CastPick(h, info) {
   const r1 = v51TeamMembers(info, '1'), b1 = v51TeamMembers(info, '2'), k1 = v51TeamMembers(info, 'K');
@@ -10888,20 +11130,25 @@ function v51CastLead(name, money, name2, diff2) {
 }
 /* v53: 🏆 18홀 최종 정산 캐스터 멘트 — 오늘 MVP(최저 납부·동률 시 승수 우선) · 회비왕(최다 납부) · 총 모인 돈 */
 function v51CastFinish(money, wins) {
+  const mem = v54CurrentCfg().members;
+  const inMem = i => mem.indexOf(i) >= 0;
   let total = 0;
-  for (let i = 0; i < 5; i++) total += (Number(money[i]) || 0);
-  const order = [0, 1, 2, 3, 4].sort(function (a, b) { return money[a] - money[b] || wins[b] - wins[a]; });
+  for (let i = 0; i < 5; i++) { if (inMem(i)) total += (Number(money[i]) || 0); }
+  const order = mem.slice().sort(function (a, b) { return money[a] - money[b] || wins[b] - wins[a]; });
   const mvp = order[0];
   let maxPay = 0;
-  for (let i = 0; i < 5; i++) { if (money[i] > maxPay) maxPay = money[i]; }
+  for (let i = 0; i < 5; i++) { if (inMem(i) && money[i] > maxPay) maxPay = money[i]; }
   const kings = [];
-  for (let i = 0; i < 5; i++) { if (maxPay > 0 && money[i] === maxPay) kings.push(PLAYERS[i]); }
+  for (let i = 0; i < 5; i++) { if (inMem(i) && maxPay > 0 && money[i] === maxPay) kings.push(PLAYERS[i]); }
   return '🏆 18홀 최종 정산! 👑 오늘 MVP ' + PLAYERS[mvp] + ' (' + wins[mvp] + '승 · ' + v51Money(money[mvp]) + ') · 💸 회비왕 ' + (kings.length ? (kings.join('·') + ' (' + v51Money(maxPay) + ')') : '없음') + ' · 💰 총 모인 돈 ' + v51Money(total) + '!';
 }
 function v51IsBirdieScore(sc) { return sc === '버디' || sc === '이글' || sc === '알바트로스' || sc === '홀인원'; }
 function v51LeaderInfo(money, wins) {
-  const order = [0, 1, 2, 3, 4].sort((a, b) => money[a] - money[b] || wins[b] - wins[a]);
-  return { leader: order[0], second: order[1], diff: money[order[1]] - money[order[0]] };
+  const mem = v54CurrentCfg().members.slice();
+  const order = mem.sort((a, b) => money[a] - money[b] || wins[b] - wins[a]);
+  const leader = order[0];
+  const second = order.length > 1 ? order[1] : order[0];
+  return { leader: leader, second: second, diff: money[second] - money[leader] };
 }
 
 /* ---------- 🎙️ Web Speech 한국어 해설 음성 ---------- */
@@ -11212,6 +11459,782 @@ function renderV51Settings() {
     try { playSfx('chime'); } catch (e) {}
   };
   renderV51Settings();
+})();
+
+/* =====================================================================
+   v54: 👋 내 이름 선택 · 📲 내 점수 1초 입력 · 🎙️ 말로 입력 · 📳 진동
+        👥 2·3·4·5인 자유 인원 · ✏️ 입력자 배지 · ✨ 1위 황금 반짝
+   ===================================================================== */
+(function () {
+  'use strict';
+  var docEl = document.documentElement;
+  try { docEl.classList.add('v54'); } catch (e) {}
+  function $(id) { return document.getElementById(id); }
+
+  /* ---------- toast ---------- */
+  var toastTimer = null;
+  function v54Toast(msg, ms) {
+    try {
+      var el = $('v54Toast');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'v54Toast';
+        el.setAttribute('role', 'status');
+        el.setAttribute('aria-live', 'polite');
+        document.body.appendChild(el);
+      }
+      el.textContent = msg || '';
+      el.classList.add('show');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(function () { el.classList.remove('show'); toastTimer = null; }, ms || 2600);
+    } catch (e) {}
+  }
+
+  /* ---------- 📳 진동 ---------- */
+  function v54Vibrate(pattern) {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(pattern);
+    } catch (e) {}
+  }
+  var lastVibHoleKey = '';
+  function checkVibrate(s, h) {
+    try {
+      if (isTvMode() || viewMode !== 'play') return;
+      var key = s.date + ':' + h;
+      if (lastVibHoleKey === key) return;
+      lastVibHoleKey = key;
+      var all = computeAll();
+      var mult = (all.mults && all.mults[h]) || 1;
+      if (h === 18 && (all.played || 0) < 18) {
+        v54Vibrate([50, 60, 50, 60, 90]);
+        v54Toast('📳 18홀 시작! 마지막 홀로 들어왔어요');
+        return;
+      }
+      if (mult >= 3) {
+        v54Vibrate([80, 50, 80, 50, 140]);
+        v54Toast('📳 ' + mult + '배 배판 홀! 판돈 ' + Math.round((all.settings.stake * mult) / 1000) + '천원');
+      }
+    } catch (e) {}
+  }
+
+  /* ---------- 👋 처음 접속 시 내 이름 선택 팝업 ---------- */
+  var idmChecked = false;
+  var idmTimer = null;
+  function buildIdm() {
+    if ($('v54Idm')) return;
+    var wrap = document.createElement('div');
+    wrap.className = 'p-modal-backdrop';
+    wrap.id = 'v54Idm';
+    wrap.setAttribute('role', 'dialog');
+    wrap.setAttribute('aria-modal', 'true');
+    wrap.setAttribute('aria-labelledby', 'v54IdmTitle');
+    wrap.innerHTML =
+      '<div class="v54-idm-card" role="document">' +
+        '<div class="v54-idm-crest" aria-hidden="true">⛳</div>' +
+        '<div class="v54-idm-kicker">현빈미연일 골프 · 클럽하우스</div>' +
+        '<h2 class="v54-idm-title" id="v54IdmTitle">👋 오늘 누구 기기인가요?</h2>' +
+        '<p class="v54-idm-sub">한 번만 고르면 다음부터는 <b>내 점수 1초 입력</b> 화면으로 바로 열려요.</p>' +
+        '<div class="v54-idm-grid" id="v54IdmGrid"></div>' +
+        '<button type="button" class="v54-idm-tv" id="v54IdmTv">📺 관전용 <span>(아이패드 전광판)</span></button>' +
+        '<div class="v54-idm-note">⚙️ 설정에서 언제든 바꿀 수 있어요</div>' +
+      '</div>';
+    document.body.appendChild(wrap);
+    wrap.addEventListener('click', function (ev) {
+      var t = ev.target;
+      var b = t && t.closest ? t.closest('.v54-idm-av') : null;
+      if (b) { chooseMe(Number(b.getAttribute('data-idx'))); return; }
+      if (t && t.closest && t.closest('#v54IdmTv')) chooseTv();
+    });
+  }
+  function fillIdm() {
+    var grid = $('v54IdmGrid');
+    if (!grid) return;
+    grid.textContent = '';
+    var cur = v54GetMe();
+    for (var i = 0; i < 5; i++) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'v54-idm-av' + (cur === i ? ' is-cur' : '');
+      b.setAttribute('data-idx', String(i));
+      b.setAttribute('aria-label', PLAYERS[i] + ' — 이 기기로 사용');
+      var ring = document.createElement('span');
+      ring.className = 'v54-idm-avring';
+      var img = document.createElement('img');
+      img.src = avatarImgSrc(avatarIdOf(i));
+      img.alt = '';
+      img.setAttribute('draggable', 'false');
+      ring.appendChild(img);
+      var nm = document.createElement('b');
+      nm.className = 'v54-idm-name';
+      nm.textContent = PLAYERS[i];
+      b.appendChild(ring);
+      b.appendChild(nm);
+      grid.appendChild(b);
+    }
+    var tv = $('v54IdmTv');
+    if (tv) tv.classList.toggle('is-cur', cur === 'tv');
+  }
+  function openIdentity() {
+    buildIdm();
+    fillIdm();
+    var m = $('v54Idm');
+    if (m) m.classList.add('show');
+  }
+  function closeIdentity() {
+    var m = $('v54Idm');
+    if (m) m.classList.remove('show');
+  }
+  function chooseMe(i) {
+    if (!(i >= 0 && i <= 4)) return;
+    v54SetMe(i);
+    closeIdentity();
+    try { if (isTvMode()) setTvMode(false); } catch (e) {}
+    try { hapticTap(10); } catch (e) {}
+    try { playSfx('chime'); } catch (e) {}
+    try { render(); } catch (e) {}
+    v54AfterRender();
+    v54Toast('👋 ' + PLAYERS[i] + ' 기기로 설정! 위 카드에서 내 점수를 1초 만에 입력하세요.');
+  }
+  function chooseTv() {
+    v54SetMe('tv');
+    closeIdentity();
+    try {
+      if (!isTvMode()) setTvMode(true);
+      else render();
+    } catch (e) {}
+    v54Toast('📺 관전용 기기로 설정! 관전모드로 바로 들어왔어요.');
+  }
+  function ensureIdm() {
+    if (idmChecked) return;
+    idmChecked = true;
+    try {
+      if (isTvMode()) return;
+      if (v54GetMeRaw() === null) {
+        idmTimer = setTimeout(function () { idmTimer = null; if (!isTvMode()) openIdentity(); }, 90);
+      }
+    } catch (e) {}
+  }
+
+  /* ---------- 📲 내 점수 1초 입력 카드 ---------- */
+  function buildQuickCard() {
+    if ($('v54Quick')) return;
+    var card = document.createElement('div');
+    card.id = 'v54Quick';
+    card.hidden = true;
+    card.innerHTML =
+      '<div class="v54q-head">' +
+        '<span class="v54q-title">📲 내 점수 1초 입력</span>' +
+        '<span class="v54q-me"><img id="v54qMeImg" alt="" src=""><b id="v54qMeName"></b></span>' +
+        '<span class="v54q-hole" id="v54qHole"></span>' +
+      '</div>' +
+      '<div class="v54q-btns" role="group" aria-label="내 점수 원터치 입력">' +
+        '<button type="button" class="v54q-btn q-good" data-sc="버디" aria-label="버디 -1"><span>버디</span><small>-1</small></button>' +
+        '<button type="button" class="v54q-btn q-par" data-sc="파" aria-label="파 0"><span>파</span><small>0</small></button>' +
+        '<button type="button" class="v54q-btn q-over" data-sc="보기" aria-label="보기 +1"><span>보기</span><small>+1</small></button>' +
+        '<button type="button" class="v54q-btn q-over2" data-sc="더블보기" aria-label="더블 +2"><span>더블</span><small>+2</small></button>' +
+        '<button type="button" class="v54q-btn q-onion" data-sc="양파" aria-label="양파 +3~5"><span>양파</span><small id="v54qOnionLbl">+3~5</small></button>' +
+      '</div>' +
+      '<button type="button" class="v54q-mic" id="v54qMic">🎙️ 말로 입력 <small>“일 파”처럼 말해요</small></button>';
+    card.addEventListener('click', function (ev) {
+      var t = ev.target;
+      var b = t && t.closest ? t.closest('.v54q-btn') : null;
+      if (b) { onQuickScore(b.getAttribute('data-sc')); return; }
+      if (t && t.closest && t.closest('#v54qMic')) v54StartVoice();
+    });
+    var play = $('playCard');
+    if (play) play.insertBefore(card, play.firstChild);
+  }
+  function ensureQuickCardOrder() {
+    var play = $('playCard');
+    var q = $('v54Quick');
+    if (play && q && play.firstElementChild !== q) play.insertBefore(q, play.firstElementChild);
+  }
+  function onQuickScore(code) {
+    var me = v54GetMe();
+    if (typeof me !== 'number') { v54Toast('👋 먼저 ⚙️ 설정 → 👤 내 이름을 골라 주세요'); return; }
+    if (isLockedDate(getSettings().date)) return;
+    if (holeLockedNow(getSettings().date, currentHole)) return;
+    var hd = getHole(currentHole);
+    var cur = (hd.scores && hd.scores[me]) || '';
+    var next = '';
+    if (code === '양파') {
+      if (cur === '양파(+3)') next = '양파(+4)';
+      else if (cur === '양파(+4)') next = '양파(+5)';
+      else if (cur === '양파(+5)') next = '양파(+3)';
+      else next = '양파(+3)';
+    } else {
+      next = (cur === code) ? '' : code;
+    }
+    var row = document.querySelector('#playersGrid .p-row[data-pidx="' + me + '"]');
+    var sel = row && row.querySelector('select.score-sel');
+    if (!sel || sel.disabled) return;
+    sel.value = next;
+    try { sel.dispatchEvent(new Event('change', { bubbles: true })); } catch (e) {
+      if (typeof sel.onchange === 'function') sel.onchange();
+    }
+    v54AfterRender();
+  }
+  function updateQuickCard(s, h) {
+    var card = $('v54Quick');
+    if (!card) return;
+    var me = v54GetMe();
+    var locked = isLockedDate(s.date);
+    var holeLocked = false;
+    try { holeLocked = holeLockedNow(s.date, h); } catch (e) {}
+    var show = (typeof me === 'number') && viewMode === 'play' && !isTvMode() && !locked && !holeLocked;
+    card.hidden = !show;
+    if (!show) return;
+    var img = $('v54qMeImg');
+    if (img) img.src = avatarImgSrc(avatarIdOf(me));
+    var nm = $('v54qMeName');
+    if (nm) nm.textContent = PLAYERS[me];
+    var hd = getHole(h);
+    var hl = $('v54qHole');
+    if (hl) hl.textContent = h + '홀 · Par ' + hd.par;
+    var mic = $('v54qMic');
+    if (mic) mic.innerHTML = v54Listening ? '🎙️ 듣는 중… <small>다시 누르면 멈춤</small>' : ('🎙️ 말로 입력 <small>“' + PLAYERS[me] + ' 파”처럼 말해요</small>');
+    var sc = (hd.scores && hd.scores[me]) || '';
+    var btns = card.querySelectorAll('.v54q-btn');
+    for (var i = 0; i < btns.length; i++) {
+      var code = btns[i].getAttribute('data-sc');
+      var on = code === '양파' ? /^양파/.test(sc) : sc === code;
+      btns[i].classList.toggle('is-sel', !!on);
+      btns[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    var lbl = $('v54qOnionLbl');
+    if (lbl) lbl.textContent = sc === '양파(+3)' ? '+3' : (sc === '양파(+4)' ? '+4' : (sc === '양파(+5)' ? '+5' : '+3~5'));
+  }
+
+  /* ---------- ✏️ 입력자 배지 + 👥 인원 칩 ---------- */
+  function ensureHoleHeadBits() {
+    var head = document.querySelector('#playCard .hole-head');
+    if (!head) return;
+    var nav = head.querySelector('.hole-nav');
+    if (nav && !$('v54CountChip')) {
+      var chip = document.createElement('button');
+      chip.type = 'button';
+      chip.id = 'v54CountChip';
+      chip.innerHTML = '👥 <b id="v54CountTxt">5인</b><span class="v54-sub">2·3·4·5인 전환</span><i>▾</i>';
+      chip.addEventListener('click', function () { openCountModal(); });
+      nav.appendChild(chip);
+    }
+    var badges = head.querySelector('.badges');
+    if (badges && !$('v54InputBadge')) {
+      var b = document.createElement('span');
+      b.id = 'v54InputBadge';
+      b.innerHTML = '✏️ <b id="v54InputWho"></b> · <span id="v54InputWhen"></span>';
+      badges.insertBefore(b, badges.firstChild);
+    }
+  }
+  function updateHoleHeadBits(s, h, cfg) {
+    var chipEl = $('v54CountChip');
+    if (chipEl) {
+      var txt = $('v54CountTxt');
+      if (txt) txt.textContent = cfg.size + '인';
+      chipEl.title = '오늘 인원 ' + cfg.size + '인 (' + v54ModeLabel(cfg.size, cfg.teamMode) + ') · 눌러서 2·3·4·5인 전환';
+      chipEl.setAttribute('aria-label', '오늘 인원 ' + cfg.size + '인 — 2·3·4·5인 전환 설정 열기');
+      chipEl.disabled = isLockedDate(s.date);
+    }
+    var badge = $('v54InputBadge');
+    if (badge) {
+      var hd = getHole(h);
+      if (hd.by) {
+        badge.hidden = false;
+        var who = $('v54InputWho');
+        var when = $('v54InputWhen');
+        if (who) who.textContent = hd.by;
+        if (when) when.textContent = v54FormatRelTime(hd.at) || '';
+        badge.title = '이 홀을 마지막으로 입력·수정한 사람: ' + hd.by + (hd.at ? ' (' + new Date(hd.at).toLocaleString('ko-KR') + ')' : '');
+      } else {
+        badge.hidden = true;
+      }
+    }
+  }
+  // 30초마다 상대 시각("방금"→"1분 전") 갱신
+  try {
+    setInterval(function () {
+      try {
+        var badge = $('v54InputBadge');
+        if (!badge || badge.hidden) return;
+        var hd = getHole(currentHole);
+        var when = $('v54InputWhen');
+        if (when && hd.by) when.textContent = v54FormatRelTime(hd.at) || '';
+      } catch (e) {}
+    }, 30000);
+  } catch (e) {}
+
+  /* ---------- 👥 오늘 인원 모달 (2·3·4·5인) ---------- */
+  var cmMembers = [0, 1, 2, 3, 4];
+  var cmMode = '2v2k';
+  function buildCountModal() {
+    if ($('v54CountModal')) return;
+    var wrap = document.createElement('div');
+    wrap.className = 'p-modal-backdrop';
+    wrap.id = 'v54CountModal';
+    wrap.innerHTML =
+      '<div class="p-modal v54-cm-card" role="document">' +
+        '<div class="p-modal-head"><div class="p-modal-title">👥 오늘 인원 설정</div><button class="pill-btn" id="v54CmClose" type="button">닫기</button></div>' +
+        '<div class="v54-cm-sub">오늘 모인 가족만 체크하세요. <b>2·3·4·5인</b> 모두 가능해요.<br>바꿔도 다른 날짜의 5인 기록은 그대로 남아요.</div>' +
+        '<div class="v54-cm-members" id="v54CmMembers"></div>' +
+        '<div class="v54-cm-count" id="v54CmCountTxt"></div>' +
+        '<div class="v54-cm-fmt" id="v54CmFmt">' +
+          '<button type="button" data-mode="1v1k" id="v54CmMode111">1:1:1 <small>빨1·파1·깍1</small></button>' +
+          '<button type="button" data-mode="2v1" id="v54CmMode21">2+1 <small>빨2 vs 파1</small></button>' +
+        '</div>' +
+        '<div class="v54-cm-hint" id="v54CmHint"></div>' +
+        '<div class="v54-cm-actions"><button class="pill-btn" id="v54CmCancel" type="button">취소</button><button class="save-btn" id="v54CmSave" type="button">적용</button></div>' +
+      '</div>';
+    document.body.appendChild(wrap);
+    wrap.addEventListener('click', function (e) { if (e.target === wrap) closeCountModal(); });
+    $('v54CmClose').onclick = closeCountModal;
+    $('v54CmCancel').onclick = closeCountModal;
+    $('v54CmMembers').addEventListener('click', function (ev) {
+      var b = ev.target && ev.target.closest ? ev.target.closest('.v54-cm-mem') : null;
+      if (!b) return;
+      var idx = Number(b.getAttribute('data-idx'));
+      var pos = cmMembers.indexOf(idx);
+      if (pos >= 0) {
+        if (cmMembers.length <= 2) { v54Toast('최소 2명은 선택해야 해요'); return; }
+        cmMembers.splice(pos, 1);
+      } else {
+        cmMembers.push(idx);
+      }
+      cmMembers.sort(function (a, b2) { return a - b2; });
+      renderCountModal();
+    });
+    $('v54CmFmt').addEventListener('click', function (ev) {
+      var b = ev.target && ev.target.closest ? ev.target.closest('[data-mode]') : null;
+      if (!b) return;
+      cmMode = b.getAttribute('data-mode');
+      renderCountModal();
+    });
+    $('v54CmSave').onclick = applyCountModal;
+  }
+  function openCountModal() {
+    try {
+      var s = getSettings();
+      if (isLockedDate(s.date)) { v54Toast('🔒 마감된 시트라 인원을 바꿀 수 없어요'); return; }
+      buildCountModal();
+      var cfg = v54CurrentCfg();
+      cmMembers = cfg.members.slice();
+      cmMode = cfg.teamMode;
+      renderCountModal();
+      $('v54CountModal').classList.add('show');
+    } catch (e) {}
+  }
+  function closeCountModal() {
+    var m = $('v54CountModal');
+    if (m) m.classList.remove('show');
+  }
+  function renderCountModal() {
+    var box = $('v54CmMembers');
+    if (!box) return;
+    box.textContent = '';
+    for (var i = 0; i < 5; i++) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'v54-cm-mem' + (cmMembers.indexOf(i) >= 0 ? ' on' : '');
+      b.setAttribute('data-idx', String(i));
+      b.setAttribute('aria-pressed', cmMembers.indexOf(i) >= 0 ? 'true' : 'false');
+      b.setAttribute('aria-label', PLAYERS[i] + (cmMembers.indexOf(i) >= 0 ? ' 참가' : ' 제외'));
+      var img = document.createElement('img');
+      img.src = avatarImgSrc(avatarIdOf(i));
+      img.alt = '';
+      img.setAttribute('draggable', 'false');
+      var nm = document.createElement('b');
+      nm.textContent = PLAYERS[i];
+      b.appendChild(img);
+      b.appendChild(nm);
+      box.appendChild(b);
+    }
+    var members = v54NormMembers(cmMembers);
+    var n = members.length;
+    var mode = n === 3 ? (cmMode === '2v1' ? '2v1' : '1v1k') : v54DefaultMode(n);
+    cmMode = mode;
+    var ct = $('v54CmCountTxt');
+    if (ct) ct.textContent = '오늘 ' + n + '인 · ' + v54ModeLabel(n, mode);
+    var fmt = $('v54CmFmt');
+    if (fmt) fmt.classList.toggle('show', n === 3);
+    if (n === 3) {
+      var b1 = $('v54CmMode111'), b2 = $('v54CmMode21');
+      if (b1) b1.classList.toggle('on', mode === '1v1k');
+      if (b2) b2.classList.toggle('on', mode === '2v1');
+    }
+    var hints = {
+      '2v2k': '기존 5인 룰 — 빨강 2명 vs 파랑 2명 + 깍두기 1명(납부 없음).',
+      '1v1': '1:1 — 진 사람 1명이 판돈을 냅니다. 무승부면 다음 홀 배판(이월)!',
+      '1v1k': '1:1:1 — 빨강 1명 vs 파랑 1명 승부, 나머지 1명은 깍두기(납부 없음)예요.',
+      '2v1': '2+1 — 2명 한 팀 vs 1명 승부. 지는 쪽이 판돈 납부(2명 팀은 각자)!',
+      '2v2': '2:2 — 깍두기 없이 빨강 2명 vs 파랑 2명 팀전!'
+    };
+    var hint = $('v54CmHint');
+    if (hint) hint.textContent = hints[mode] || '';
+  }
+  function applyCountModal() {
+    try {
+      var s = getSettings();
+      if (isLockedDate(s.date)) return;
+      var sh = getSheet(s.date) || { stake: s.stake, carry: s.carry, holes: {} };
+      var members = v54NormMembers(cmMembers);
+      var mode = v54NormMode(cmMode, members);
+      sh.members = members;
+      sh.teamMode = mode;
+      saveSheet(s.date, sh);
+      closeCountModal();
+      try { playSfx('chime'); } catch (e) {}
+      try { render(); } catch (e) {}
+      v54AfterRender();
+      v54Toast('👥 오늘 ' + members.length + '인 (' + v54ModeLabel(members.length, mode) + ') 적용!');
+    } catch (e) {}
+  }
+
+  /* ---------- ⚙️ 설정 모달: 내 이름·인원 버튼 추가 ---------- */
+  (function initSettingsButtons() {
+    var grid = document.querySelector('.settings-grid');
+    if (!grid) return;
+    if (!$('v54IdentityBtn')) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'pill-btn settings-opt';
+      b.id = 'v54IdentityBtn';
+      b.innerHTML = '👤 내 이름';
+      b.addEventListener('click', function () {
+        var sm = $('settingsModal');
+        if (sm) sm.classList.remove('show');
+        openIdentity();
+      });
+      grid.insertBefore(b, grid.firstChild);
+    }
+    if (!$('v54MembersBtn')) {
+      var m = document.createElement('button');
+      m.type = 'button';
+      m.className = 'pill-btn settings-opt';
+      m.id = 'v54MembersBtn';
+      m.innerHTML = '👥 인원 설정';
+      m.addEventListener('click', function () {
+        var sm = $('settingsModal');
+        if (sm) sm.classList.remove('show');
+        openCountModal();
+      });
+      grid.insertBefore(m, $('v54IdentityBtn') ? $('v54IdentityBtn').nextSibling : grid.firstChild);
+    }
+  })();
+
+  /* ---------- 🎙️ 말로 스코어 입력 ---------- */
+  var v54Listening = false;
+  var v54Recog = null;
+  var V54_SCORE_TOKENS = [
+    ['더블보기', '더블보기'], ['트리플보기', '트리플보기'], ['알바트로스', '알바트로스'], ['홀인원', '홀인원'],
+    ['양파쓰리', '양파(+3)'], ['양파포', '양파(+4)'], ['양파파이브', '양파(+5)'], ['양파3', '양파(+3)'], ['양파4', '양파(+4)'], ['양파5', '양파(+5)'],
+    ['이글', '이글'], ['버디', '버디'], ['더블', '더블보기'], ['트리플', '트리플보기'], ['양파', '양파(+5)'], ['알바', '알바트로스'], ['보기', '보기'], ['파', '파']
+  ];
+  function v54ParseVoice(text) {
+    var raw = String(text || '').replace(/[.,!?~·]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!raw) return [];
+    var masked = raw;
+    var hits = [];
+    var fulls = ['성승현', '문송미', '이광빈', '문주연', '문홍일'];
+    for (var f = 0; f < fulls.length; f++) {
+      var full = fulls[f];
+      var pos = masked.indexOf(full);
+      while (pos >= 0) {
+        hits.push({ idx: f, pos: pos, len: full.length });
+        masked = masked.slice(0, pos) + new Array(full.length + 1).join(' ') + masked.slice(pos + full.length);
+        pos = masked.indexOf(full, pos + full.length);
+      }
+    }
+    var singles = ['현', '미', '빈', '연', '일'];
+    for (var s = 0; s < singles.length; s++) {
+      var ch = singles[s];
+      var p2 = masked.indexOf(ch);
+      while (p2 >= 0) {
+        hits.push({ idx: s, pos: p2, len: 1 });
+        masked = masked.slice(0, p2) + ' ' + masked.slice(p2 + 1);
+        p2 = masked.indexOf(ch, p2 + 1);
+      }
+    }
+    var me = v54GetMe();
+    if (typeof me === 'number') {
+      var mp = masked.indexOf('나');
+      while (mp >= 0) {
+        hits.push({ idx: me, pos: mp, len: 1 });
+        masked = masked.slice(0, mp) + ' ' + masked.slice(mp + 1);
+        mp = masked.indexOf('나', mp + 1);
+      }
+    }
+    hits.sort(function (a, b) { return a.pos - b.pos; });
+    var items = [], seen = {};
+    for (var i = 0; i < hits.length; i++) {
+      var hpos = hits[i].pos + hits[i].len;
+      var nextPos = (i + 1 < hits.length) ? hits[i + 1].pos : raw.length;
+      var seg = raw.slice(hpos, nextPos).replace(/\s+/g, '');
+      var sc = '';
+      for (var k = 0; k < V54_SCORE_TOKENS.length; k++) {
+        if (seg.indexOf(V54_SCORE_TOKENS[k][0]) >= 0) { sc = V54_SCORE_TOKENS[k][1]; break; }
+      }
+      if (!sc) {
+        var seg2 = raw.slice(hits[i].pos, nextPos).replace(/\s+/g, '');
+        for (var k2 = 0; k2 < V54_SCORE_TOKENS.length; k2++) {
+          if (seg2.indexOf(V54_SCORE_TOKENS[k2][0]) >= 0) { sc = V54_SCORE_TOKENS[k2][1]; break; }
+        }
+      }
+      if (sc && !seen[hits[i].idx]) {
+        seen[hits[i].idx] = true;
+        items.push({ idx: hits[i].idx, score: sc });
+      }
+    }
+    return items;
+  }
+  function v54ApplyScoreParsed(idx, score) {
+    if (isLockedDate(getSettings().date)) return false;
+    if (holeLockedNow(getSettings().date, currentHole)) return false;
+    var row = document.querySelector('#playersGrid .p-row[data-pidx="' + idx + '"]');
+    var sel = row && row.querySelector('select.score-sel');
+    if (!sel || sel.disabled) return false;
+    sel.value = score;
+    try { sel.dispatchEvent(new Event('change', { bubbles: true })); } catch (e) {
+      if (typeof sel.onchange === 'function') sel.onchange();
+    }
+    return true;
+  }
+  function v54HandleVoice(text) {
+    var items = v54ParseVoice(text);
+    if (!items.length) {
+      v54Toast('🎙️ 못 알아들었어요. “일 파”, “현 버디, 미 보기”처럼 말해 주세요.');
+      return;
+    }
+    var ok = [];
+    for (var i = 0; i < items.length; i++) {
+      if (v54ApplyScoreParsed(items[i].idx, items[i].score)) ok.push(PLAYERS[items[i].idx] + ' ' + items[i].score);
+    }
+    if (ok.length) {
+      v54Toast('🎙️ 음성 입력 완료: ' + ok.join(', '), 3000);
+      try { playSfx('chime'); } catch (e) {}
+    } else {
+      v54Toast('🎙️ 지금은 입력할 수 없는 홀/시트예요(잠금·완료 홀).');
+    }
+    v54AfterRender();
+  }
+  function v54SetMicUi(listening, text) {
+    var mic = $('v54qMic');
+    if (!mic) return;
+    mic.classList.toggle('is-listening', !!listening);
+    if (text) mic.innerHTML = text;
+  }
+  function v54StartVoice() {
+    if (isLockedDate(getSettings().date)) return;
+    if (holeLockedNow(getSettings().date, currentHole)) return;
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      v54Toast('🎙️ 이 브라우저는 음성 인식을 지원하지 않아요.\n크롬·삼성 인터넷 브라우저에서 사용해 주세요.', 3600);
+      return;
+    }
+    if (v54Listening) {
+      try { if (v54Recog) v54Recog.stop(); } catch (e) {}
+      v54Listening = false;
+      v54SetMicUi(false);
+      v54AfterRender();
+      return;
+    }
+    try {
+      v54Recog = new SR();
+      v54Recog.lang = 'ko-KR';
+      v54Recog.interimResults = true;
+      v54Recog.continuous = false;
+      v54Recog.maxAlternatives = 3;
+      v54Recog.onstart = function () {
+        v54Listening = true;
+        v54SetMicUi(true, '🎙️ 듣는 중… “일 파”라고 말해요');
+      };
+      v54Recog.onresult = function (ev) {
+        var finalTxt = '', interim = '';
+        try {
+          for (var i = ev.resultIndex || 0; i < ev.results.length; i++) {
+            var r = ev.results[i];
+            if (r.isFinal) finalTxt += (r[0] ? r[0].transcript : '') + ' ';
+            else interim += (r[0] ? r[0].transcript : '') + ' ';
+          }
+        } catch (e) {}
+        if (interim) v54SetMicUi(true, '🎙️ ' + interim.trim());
+        if (finalTxt.trim()) v54HandleVoice(finalTxt.trim());
+      };
+      v54Recog.onerror = function (ev) {
+        v54Listening = false;
+        v54SetMicUi(false);
+        var err = ev && ev.error;
+        if (err === 'not-allowed' || err === 'service-not-allowed') v54Toast('🎙️ 마이크 권한이 없어요. 브라우저의 마이크 권한을 허용해 주세요.', 3400);
+        else if (err === 'no-speech') v54Toast('🎙️ 잘 안 들렸어요. 다시 눌러 말해 주세요.');
+        else if (err !== 'aborted') v54Toast('🎙️ 음성 인식 오류(' + err + ') — 다시 시도해 주세요.');
+        v54AfterRender();
+      };
+      v54Recog.onend = function () {
+        v54Listening = false;
+        v54SetMicUi(false);
+        v54AfterRender();
+      };
+      v54Recog.start();
+    } catch (e) {
+      v54Listening = false;
+      v54Toast('🎙️ 음성 인식을 시작하지 못했어요.');
+    }
+  }
+
+  /* ---------- ✨ 관전모드 1위 교체 황금빛 반짝 / 탭 닫기 ---------- */
+  var leadGlowUntil = 0, leadGlowTimer = null;
+  function v54ApplyTvGold() {
+    try {
+      var first = document.querySelector('#tvSideBoard .tv-rrow.tv-first');
+      if (!first) return;
+      var active = Date.now() < leadGlowUntil;
+      first.classList.toggle('v54-gold', active);
+      var sps = first.querySelectorAll('.v54-spark');
+      if (active) {
+        if (!sps.length) {
+          var texts = [['sp1', '✦'], ['sp2', '✧'], ['sp3', '✦']];
+          for (var i = 0; i < texts.length; i++) {
+            var sp = document.createElement('span');
+            sp.className = 'v54-spark ' + texts[i][0];
+            sp.setAttribute('aria-hidden', 'true');
+            sp.textContent = texts[i][1];
+            first.appendChild(sp);
+          }
+        }
+      } else if (sps.length) {
+        for (var k = 0; k < sps.length; k++) { try { sps[k].remove(); } catch (e) { sps[k].parentNode.removeChild(sps[k]); } }
+      }
+    } catch (e) {}
+  }
+  function v54TriggerLeadGlow() {
+    leadGlowUntil = Date.now() + 7000;
+    v54ApplyTvGold();
+    if (leadGlowTimer) clearTimeout(leadGlowTimer);
+    leadGlowTimer = setTimeout(function () { leadGlowTimer = null; leadGlowUntil = 0; v54ApplyTvGold(); }, 7200);
+    try { v54Toast('✨ 1위 교체! ' + PLAYERS[v54LeaderIdx(computeAll().money, computeAll().wins)] + '님이 선두로!', 3000); } catch (e) {}
+  }
+  function v54LeaderIdx(money, wins) {
+    var mem = v54CurrentCfg().members.slice();
+    mem.sort(function (a, b) { return money[a] - money[b] || wins[b] - wins[a]; });
+    return mem[0];
+  }
+  function initTvOverlayClose() {
+    var cast = $('tvCast');
+    if (cast) {
+      cast.title = '탭하면 이 해설 자막을 닫아요';
+      cast.addEventListener('click', function () {
+        cast.classList.remove('show');
+        if (typeof V51_TV !== 'undefined' && V51_TV.castTimer) { clearTimeout(V51_TV.castTimer); V51_TV.castTimer = 0; }
+        try { v51StopCastMp3(); } catch (e) {}
+      });
+    }
+    var news = $('tvNews');
+    if (news) {
+      news.title = '탭하면 속보를 닫아요';
+      news.addEventListener('click', function () {
+        news.classList.remove('show');
+        try {
+          if (typeof V51_TV !== 'undefined') {
+            V51_TV.newsQueue = [];
+            V51_TV.newsBusy = false;
+            if (V51_TV.newsTimer) { clearTimeout(V51_TV.newsTimer); V51_TV.newsTimer = 0; }
+          }
+        } catch (e) {}
+      });
+    }
+  }
+
+  /* ---------- render / renderTv / v51TvUpdate / v51ShowTvCast / setTvMode 래핑 ---------- */
+  function v54AfterRender() {
+    try {
+      var s = getSettings();
+      var h = currentHole;
+      var cfg = v54AfterRenderCfg();
+      ensureIdm();
+      buildQuickCard();
+      ensureQuickCardOrder();
+      updateQuickCard(s, h);
+      ensureHoleHeadBits();
+      updateHoleHeadBits(s, h, cfg);
+      checkVibrate(s, h);
+    } catch (e) {}
+  }
+  function v54AfterRenderCfg() { try { return v54CurrentCfg(); } catch (e) { return v54CfgFromObj({}); } }
+
+  try {
+    if (typeof window.render === 'function' && !window.render.__v54wrap) {
+      var origRender = window.render;
+      var wrappedRender = function () {
+        var r;
+        try { r = origRender.apply(this, arguments); }
+        finally { try { v54AfterRender(); } catch (e) {} }
+        return r;
+      };
+      wrappedRender.__v54wrap = true;
+      window.render = wrappedRender;
+    }
+  } catch (e) {}
+  try {
+    if (typeof window.renderTv === 'function' && !window.renderTv.__v54wrap) {
+      var origRenderTv = window.renderTv;
+      var wrappedRenderTv = function () {
+        var r;
+        try { r = origRenderTv.apply(this, arguments); }
+        finally { try { v54ApplyTvGold(); } catch (e) {} }
+        return r;
+      };
+      wrappedRenderTv.__v54wrap = true;
+      window.renderTv = wrappedRenderTv;
+    }
+  } catch (e) {}
+  try {
+    if (typeof window.v51TvUpdate === 'function' && !window.v51TvUpdate.__v54wrap) {
+      var origTvUpdate = window.v51TvUpdate;
+      var wrappedTvUpdate = function (settings, money, wins, mults, dones, played, h, isPreview, liveHole) {
+        var prev = (typeof V51_TV !== 'undefined') ? V51_TV.prev : null;
+        var beforeLeader = prev ? prev.leader : null;
+        var beforePlayed = prev ? prev.played : 0;
+        var beforeMoney = (prev && prev.money) ? prev.money.join(',') : '';
+        var r = origTvUpdate.apply(this, arguments);
+        try {
+          if (!isPreview && beforeLeader !== null && beforePlayed > 0 && beforeMoney !== money.join(',')) {
+            var curL = v54LeaderIdx(money, wins);
+            if (curL !== beforeLeader) v54TriggerLeadGlow();
+          }
+          v54ApplyTvGold();
+        } catch (e) {}
+        return r;
+      };
+      wrappedTvUpdate.__v54wrap = true;
+      window.v51TvUpdate = wrappedTvUpdate;
+    }
+  } catch (e) {}
+  try {
+    if (typeof window.setTvMode === 'function' && !window.setTvMode.__v54wrap) {
+      var origSetTvMode = window.setTvMode;
+      var wrappedSetTvMode = function (on) {
+        var was = false;
+        try { was = isTvMode(); } catch (e) {}
+        var r = origSetTvMode.apply(this, arguments);
+        try {
+          if (!on && was && v54GetMeRaw() === 'tv') {
+            setTimeout(function () { try { if (!isTvMode()) openIdentity(); } catch (e) {} }, 140);
+          }
+        } catch (e) {}
+        return r;
+      };
+      wrappedSetTvMode.__v54wrap = true;
+      window.setTvMode = wrappedSetTvMode;
+    }
+  } catch (e) {}
+
+  try { initTvOverlayClose(); } catch (e) {}
+  // 노출(테스트·디버그용)
+  window.V54 = {
+    chooseMe: chooseMe, chooseTv: chooseTv, openIdentity: openIdentity, closeIdentity: closeIdentity,
+    openCountModal: openCountModal, closeCountModal: closeCountModal,
+    parseVoice: v54ParseVoice, handleVoice: v54HandleVoice, startVoice: v54StartVoice,
+    afterRender: v54AfterRender, applyTvGold: v54ApplyTvGold, triggerLeadGlow: v54TriggerLeadGlow,
+    toast: v54Toast, getMe: v54GetMe
+  };
 })();
 
 bootApp();
@@ -11553,6 +12576,598 @@ html[data-tv="1"][data-tv-big="1"] .tv-news-track { font-size: 26px; }
   html[data-tv="1"][data-tv-big="1"] .tv-hcell { min-height: 70px; }
   html[data-tv="1"][data-tv-big="1"] .tv-liveboard { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
 }
+</style>
+<style id="v54-css">
+/* =========================================================================
+   v54 예상화면 시안 전용 CSS  (scratch/v54_preview/ · 실배포 절대 아님)
+   - ① 👋 오늘 누구 기기인가요? (처음 접속 '내 이름' 선택 팝업)
+   - ② 📲 내 점수 1초 입력 카드 + ✏️ 일 · 방금 배지 + 👥 5인 칩
+   - ③ 📺 관전모드: '🎙️ 캐스터 해설중' · 속보/캐스터 흐름 배치(타일·기네스북 안 가림)
+                   · 1위 행 황금빛 반짝 하이라이트
+   ========================================================================= */
+
+/* ------------------------------------------------------------------ *
+ * 0) 공통
+ * ------------------------------------------------------------------ */
+/* v54: 실제 앱에서는 생일 배너를 숨기지 않습니다. */
+
+/* ------------------------------------------------------------------ *
+ * 1) 👋 오늘 누구 기기인가요? — 처음 접속 '내 이름' 선택 팝업
+ * ------------------------------------------------------------------ */
+#v54Idm {
+  z-index: 2600;
+  padding: 14px 16px;
+  background: rgba(4, 14, 9, .74);
+  -webkit-backdrop-filter: blur(3px) saturate(1.05);
+  backdrop-filter: blur(3px) saturate(1.05);
+}
+#v54Idm.show { display: flex; }
+#v54Idm .v54-idm-card {
+  position: relative;
+  width: 100%;
+  max-width: 356px;
+  padding: 16px 14px 11px;
+  border-radius: 26px;
+  color: #FFF8E7;
+  background:
+    radial-gradient(120% 66% at 50% -12%, rgba(232, 197, 110, .38) 0%, rgba(232, 197, 110, 0) 62%),
+    radial-gradient(90% 50% at 50% 112%, rgba(31, 75, 50, .85) 0%, rgba(11, 33, 21, 0) 70%),
+    linear-gradient(180deg, #1E4E35 0%, #143A26 44%, #0A2014 100%);
+  box-shadow:
+    0 26px 54px -16px rgba(0, 0, 0, .85),
+    0 0 0 1.5px rgba(232, 197, 110, .78),
+    inset 0 1.5px 0 rgba(255, 255, 255, .24),
+    inset 0 0 0 4px rgba(255, 255, 255, .04);
+  overflow: hidden;
+  text-align: center;
+  animation: v54IdmIn .3s cubic-bezier(.2, .9, .3, 1.12);
+}
+#v54Idm .v54-idm-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(60% 42% at 50% 8%, rgba(255, 244, 205, .22), rgba(255, 244, 205, 0) 72%);
+  pointer-events: none;
+}
+#v54Idm .v54-idm-card > * { position: relative; }
+@keyframes v54IdmIn {
+  from { opacity: 0; transform: translateY(14px) scale(.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+#v54Idm .v54-idm-crest {
+  width: 52px; height: 52px; margin: 0 auto 6px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 50%;
+  font-size: 26px; line-height: 1;
+  background:
+    radial-gradient(circle at 34% 26%, #FFF7DA 0%, #F1D480 34%, #C99F3C 72%, #8E6A1C 100%);
+  box-shadow:
+    0 0 0 3px #123524,
+    0 0 0 5px rgba(232, 197, 110, .85),
+    0 10px 18px -6px rgba(0, 0, 0, .65),
+    inset 0 2px 2px rgba(255, 255, 255, .72);
+  text-shadow: 0 1px 1px rgba(255, 255, 255, .45);
+}
+#v54Idm .v54-idm-kicker {
+  font-size: 10.5px; font-weight: 900; letter-spacing: .16em;
+  color: #E8C56E;
+  text-transform: none;
+  margin-bottom: 3px;
+}
+#v54Idm .v54-idm-title {
+  margin: 0;
+  font-size: 21px; font-weight: 900; letter-spacing: -.04em; line-height: 1.24;
+  color: #FFFBEE;
+  text-shadow: 0 1.5px 0 rgba(0, 0, 0, .45);
+}
+#v54Idm .v54-idm-sub {
+  margin: 5px 4px 0;
+  font-size: 11.5px; font-weight: 700; line-height: 1.4; letter-spacing: -.02em;
+  color: #C9D4C1;
+}
+#v54Idm .v54-idm-sub b { color: #F8E0A0; font-weight: 900; }
+#v54Idm .v54-idm-grid {
+  display: flex; flex-wrap: wrap; justify-content: center;
+  gap: 7px;
+  margin-top: 11px;
+}
+#v54Idm .v54-idm-av {
+  appearance: none; border: 0; cursor: pointer;
+  width: calc((100% - 14px) / 3);
+  padding: 8px 4px 6px;
+  border-radius: 18px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  font: inherit;
+  background: linear-gradient(180deg, #FFFDF6 0%, #F6EFDD 58%, #EADFC4 100%);
+  color: #163A26;
+  border-bottom: 3px solid #B3965A;
+  box-shadow:
+    0 8px 14px -8px rgba(0, 0, 0, .65),
+    inset 0 1.5px 0 #FFFFFF,
+    inset 0 0 0 1px rgba(232, 197, 110, .55);
+  transition: transform .08s ease, box-shadow .12s ease;
+}
+#v54Idm .v54-idm-av:active { transform: translateY(2px) scale(.98); }
+#v54Idm .v54-idm-avring {
+  width: 54px; height: 54px; border-radius: 50%;
+  display: block; overflow: hidden;
+  background: #F1E7CF;
+  box-shadow:
+    0 0 0 2.5px #C59B38,
+    0 0 0 4.5px #FFF8E0,
+    0 6px 10px -4px rgba(40, 30, 5, .45);
+}
+#v54Idm .v54-idm-avring img { display: block; width: 100%; height: 100%; object-fit: cover; }
+#v54Idm .v54-idm-name {
+  margin-top: 5px;
+  font-size: 19px; font-weight: 900; letter-spacing: -.04em; line-height: 1.05;
+  color: #163A26;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, .8);
+}
+#v54Idm .v54-idm-tv {
+  appearance: none; cursor: pointer;
+  width: 100%; min-height: 48px;
+  margin-top: 10px;
+  padding: 0 10px;
+  border: 0; border-radius: 16px;
+  font: inherit;
+  font-size: 15px; font-weight: 900; letter-spacing: -.03em;
+  color: #2A2008;
+  background: linear-gradient(180deg, #FCEBB8 0%, #E9C66C 52%, #C99E3A 100%);
+  border-bottom: 3px solid #7E5F16;
+  box-shadow:
+    0 10px 16px -8px rgba(0, 0, 0, .7),
+    inset 0 1.5px 0 rgba(255, 255, 255, .72);
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+}
+#v54Idm .v54-idm-tv span { font-size: 12.5px; font-weight: 800; color: #5A4209; letter-spacing: -.02em; }
+#v54Idm .v54-idm-tv:active { transform: translateY(2px); }
+#v54Idm .v54-idm-note {
+  margin-top: 8px;
+  font-size: 10px; font-weight: 700; letter-spacing: -.01em;
+  color: rgba(255, 248, 231, .55);
+}
+
+/* ------------------------------------------------------------------ *
+ * 2) S23 입력 화면 — 📲 내 점수 1초 입력 카드 (v54)
+ * ------------------------------------------------------------------ */
+#v54Quick {
+  position: relative;
+  margin: 0 0 5px;
+  padding: 7px 9px 7px;
+  border-radius: 16px;
+  color: #FFF8E7;
+  background:
+    radial-gradient(150px 76px at 10% 0%, rgba(232, 197, 110, .26), rgba(232, 197, 110, 0) 70%),
+    linear-gradient(135deg, #21523A 0%, #163E29 52%, #0D2919 100%);
+  box-shadow:
+    0 9px 18px -9px rgba(0, 0, 0, .65),
+    inset 0 1.5px 0 rgba(255, 255, 255, .2),
+    0 0 0 1.5px rgba(232, 197, 110, .62);
+  overflow: hidden;
+}
+#v54Quick::after {
+  content: '';
+  position: absolute; inset: 0; pointer-events: none;
+  background: repeating-linear-gradient(118deg, rgba(255, 255, 255, .055) 0 1px, rgba(255, 255, 255, 0) 1px 12px);
+  -webkit-mask-image: linear-gradient(90deg, #000, transparent 72%);
+  mask-image: linear-gradient(90deg, #000, transparent 72%);
+}
+#v54Quick > * { position: relative; z-index: 1; }
+#v54Quick .v54q-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+#v54Quick .v54q-title {
+  font-size: 13.5px; font-weight: 900; letter-spacing: -.035em; white-space: nowrap;
+  color: #FFFBEE;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, .45);
+}
+#v54Quick .v54q-me {
+  margin-left: auto;
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 0 7px 0 1px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #FFF3C4 0%, #E8C56E 60%, #CDA342 100%);
+  color: #3B2404;
+  border-bottom: 2px solid #8E6A1C;
+  box-shadow: 0 2px 4px -2px rgba(0, 0, 0, .5);
+  font-size: 12px; font-weight: 900; line-height: 1.2;
+  white-space: nowrap;
+}
+#v54Quick .v54q-me img { width: 19px; height: 19px; border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 1.5px #FFF8E0; }
+#v54Quick .v54q-hole {
+  font-size: 10.5px; font-weight: 900; letter-spacing: -.02em; white-space: nowrap;
+  color: #F3D98E;
+}
+#v54Quick .v54q-btns {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px;
+  margin-top: 5px;
+}
+#v54Quick .v54q-btn {
+  appearance: none; border: 0; cursor: pointer;
+  min-height: 41px; padding: 2px 0 1px;
+  border-radius: 12px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0;
+  font: inherit; line-height: 1.08;
+  transition: transform .07s ease;
+}
+#v54Quick .v54q-btn span { font-size: 13px; font-weight: 900; letter-spacing: -.04em; white-space: nowrap; }
+#v54Quick .v54q-btn small { font-size: 9.5px; font-weight: 900; opacity: .78; letter-spacing: -.01em; white-space: nowrap; }
+#v54Quick .v54q-btn:active { transform: translateY(2px); }
+#v54Quick .v54q-btn.q-good {
+  background: linear-gradient(180deg, #FFF4CB 0%, #F3D47E 55%, #DCB151 100%); color: #5B3A06;
+  border-bottom: 3px solid #9B7522; box-shadow: 0 3px 6px -3px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .75);
+}
+#v54Quick .v54q-btn.q-par {
+  background: linear-gradient(180deg, #EAF7EE 0%, #CBE7D4 55%, #A9D6B8 100%); color: #1B5736;
+  border-bottom: 3px solid #4E9C6E; box-shadow: 0 3px 6px -3px rgba(0, 0, 0, .4), inset 0 1px 0 rgba(255, 255, 255, .8);
+}
+#v54Quick .v54q-btn.q-over {
+  background: linear-gradient(180deg, #FCEBE7 0%, #F2D2CB 55%, #E3B3A9 100%); color: #7F1D1D;
+  border-bottom: 3px solid #B85955; box-shadow: 0 3px 6px -3px rgba(0, 0, 0, .4), inset 0 1px 0 rgba(255, 255, 255, .8);
+}
+#v54Quick .v54q-btn.q-over2 {
+  background: linear-gradient(180deg, #F8DEDA 0%, #ECBCB4 55%, #DB9E94 100%); color: #6B1414;
+  border-bottom: 3px solid #A84743; box-shadow: 0 3px 6px -3px rgba(0, 0, 0, .4), inset 0 1px 0 rgba(255, 255, 255, .75);
+}
+#v54Quick .v54q-btn.q-onion {
+  background: linear-gradient(180deg, #FFE8C7 0%, #F0C58C 55%, #DDA663 100%); color: #6B3A0E;
+  border-bottom: 3px solid #A8702E; box-shadow: 0 3px 6px -3px rgba(0, 0, 0, .4), inset 0 1px 0 rgba(255, 255, 255, .75);
+}
+#v54Quick .v54q-btn.is-sel {
+  outline: 2.5px solid #FFF4C2;
+  outline-offset: -1px;
+  box-shadow: 0 0 0 3px rgba(232, 197, 110, .55), 0 0 14px rgba(253, 224, 71, .85), inset 0 1px 0 rgba(255, 255, 255, .85);
+  transform: translateY(-1px);
+}
+#v54Quick .v54q-mic {
+  appearance: none; cursor: pointer;
+  width: 100%; min-height: 30px;
+  margin-top: 5px;
+  padding: 0 10px;
+  border-radius: 11px;
+  border: 0;
+  font: inherit;
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .16) 0%, rgba(255, 255, 255, .07) 100%);
+  color: #FFF8E7;
+  box-shadow: inset 0 0 0 1.2px rgba(232, 197, 110, .58), inset 0 1px 0 rgba(255, 255, 255, .18);
+  font-size: 12.5px; font-weight: 900; letter-spacing: -.02em;
+  white-space: nowrap;
+}
+#v54Quick .v54q-mic small { font-size: 10px; font-weight: 700; color: #C7D3BF; letter-spacing: -.01em; }
+#v54Quick .v54q-mic:active { transform: translateY(1px); }
+
+/* ------------------------------------------------------------------ *
+ * 3) 홀 헤더 v54 — ✏️ 일 · 방금 배지 + 👥 5인 칩
+ * ------------------------------------------------------------------ */
+#v54CountChip {
+  appearance: none; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 2px;
+  height: 24px; padding: 0 7px 0 6px;
+  border: 0; border-radius: 999px;
+  font: inherit; font-size: 10.5px; font-weight: 900; letter-spacing: -.03em; white-space: nowrap;
+  background: linear-gradient(180deg, #27573C 0%, #143A26 100%);
+  color: #FFF8E7;
+  border-bottom: 2px solid #08190F;
+  box-shadow: 0 3px 6px -3px rgba(0, 0, 0, .5), inset 0 0 0 1px rgba(232, 197, 110, .58), inset 0 1px 0 rgba(255, 255, 255, .18);
+}
+#v54CountChip .v54-sub { font-size: 8.5px; font-weight: 800; color: #E9D59A; letter-spacing: -.04em; margin-left: 1px; }
+#v54CountChip i { font-style: normal; font-size: 8.5px; opacity: .85; margin-left: 1px; }
+#v54InputBadge {
+  display: inline-flex; align-items: center; gap: 2px;
+  flex: 0 0 auto;
+  padding: 2px 6px 2px 5px;
+  border-radius: 999px;
+  font-size: 9.5px; font-weight: 900; line-height: 1.15; letter-spacing: -.03em; white-space: nowrap;
+  background: linear-gradient(180deg, #FFF5D4 0%, #F2D992 100%);
+  color: #6B4E12;
+  border-bottom: 2px solid #C59B38;
+  box-shadow: 0 2px 4px -2px rgba(160, 120, 30, .45), inset 0 1px 0 rgba(255, 255, 255, .8);
+}
+
+/* ------------------------------------------------------------------ *
+ * 4) S23 390×844 — 한 화면에 쏙 들어가게 압축 (v54 시안용)
+ * ------------------------------------------------------------------ */
+html.v54[data-tv="0"] .wrap { gap: 5px; }
+/* 상단 헤더(#topCard)는 v53 그대로(152px) 유지 — 높이를 줄이면 h1 제목이 잘리는 문제 확인됨 */
+
+html.v54 #playCard { padding: 7px 9px 7px !important; }
+html.v54 #playCard > .rank-strip { gap: 4px; }
+html.v54 .rank-tile { padding: 1px 2px 1px; border-radius: 11px; }
+html.v54 .rank-top { font-size: 9px; line-height: 1.22; }
+html.v54 .rank-name { font-size: 12px; line-height: 1.25; }
+html.v54 .rank-money { font-size: 11px; line-height: 1.22; }
+html.v54 .rank-tile > div:last-child { line-height: 1.2; }
+html.v54 #playCard #potBar { font-size: 10.5px; margin-top: 2px !important; line-height: 1.25; }
+html.v54 .hole-progress { height: 3px; margin-top: 3px; }
+html.v54 #playCard > .hole-strip { margin-top: 2px !important; }
+html.v54 .hole-chip { height: 28px; min-width: 33px; padding: 0 7px; font-size: 11px; }
+html.v54 .hole-head { margin: 2px 0 3px !important; grid-template-columns: minmax(0, 1fr) 82px !important; column-gap: 6px !important; }
+html.v54 .hole-head::after { width: 82px !important; height: 42px !important; }
+html.v54 .hole-head .hole-nav { gap: 2px; }
+html.v54 .hole-head .hole-title { font-size: 13px !important; min-height: 24px !important; padding: 1px 6px !important; }
+html.v54 .hole-head .nav-btn { width: 24px; height: 24px; flex: 0 0 24px; font-size: 12px; }
+html.v54 .hole-head .badges { flex-wrap: nowrap !important; justify-content: flex-start !important; gap: 2px !important; overflow: hidden !important; align-items: center; }
+html.v54 .hole-head .pill-btn { min-height: 21px !important; height: 21px; padding: 0 4px !important; font-size: 9.5px !important; gap: 1px !important; }
+html.v54 .hole-head .pill-btn .ico { width: 10px; height: 10px; }
+html.v54 .hole-head .badge { font-size: 9.5px !important; padding: 2px 5px !important; line-height: 1.1; }
+html.v54 .par-row { margin: 0 0 4px !important; gap: 4px !important; }
+html.v54 .course-input { height: 28px !important; font-size: 12px; }
+html.v54 .par-btn { width: 28px !important; height: 28px !important; font-size: 11px; }
+html.v54 .par-total { font-size: 11px; }
+html.v54 .p-row { padding: 1px 0 !important; grid-template-columns: 52px minmax(0, 1fr) 66px !important; gap: 4px !important; }
+html.v54 .p-name { font-size: 12px; line-height: 1.15; }
+html.v54 .p-auto { font-size: 9px; }
+html.v54 .p-row .p-avatar.sm { width: 18px; height: 18px; }
+html.v54 .p-row .team-btn { min-height: 28px !important; font-size: 11.5px !important; border-radius: 8px; }
+html.v54 .p-row .score-sel { min-height: 28px !important; font-size: 10px !important; border-radius: 9px; }
+html.v54 .result-btns { margin-top: 3px !important; gap: 5px !important; }
+html.v54 .res-btn { min-height: 34px !important; font-size: 12.5px !important; }
+html.v54 .footer-actions.play-footer { margin-top: 3px !important; }
+html.v54 .play-footer .save-btn { min-height: 36px !important; font-size: 13px !important; }
+html.v54 #extraActionsCard .play-footer .ghost-btn { min-height: 28px !important; font-size: 11.5px !important; border-radius: 10px !important; }
+html.v54 #sheetBarCard { padding: 3px 9px 4px !important; }
+html.v54 .sheet-tab { min-height: 28px !important; font-size: 11px !important; border-radius: 9px !important; }
+html.v54 .sheet-add { min-height: 28px !important; font-size: 11px !important; border-radius: 9px !important; }
+
+/* ------------------------------------------------------------------ *
+ * 5) 📺 관전모드 v54 — 768×1024 세로 한 화면 (흐름 배치 · 1위 황금빛 반짝)
+ * ------------------------------------------------------------------ */
+html.v54[data-tv="1"] body { padding: 6px 12px 6px; }
+html.v54[data-tv="1"] .wrap { gap: 5px; }
+/* 흐름 순서: 상단바 → 기네스북 띠 → 속보 티커 → 보드 그리드 → 캐스터 해설 바 */
+html.v54[data-tv="1"] .wrap > .tv-bar { order: 1; }
+html.v54[data-tv="1"] .wrap > .tv-bday { order: 2; }
+html.v54[data-tv="1"] .wrap > .tv-guinness { order: 3; }
+html.v54[data-tv="1"] .wrap > .tv-news { order: 4; }
+html.v54[data-tv="1"] .wrap > .tv-grid { order: 5; }
+html.v54[data-tv="1"] .wrap > .tv-cast { order: 6; }
+
+/* --- 속보 티커: 플로팅(top 고정) X → 기네스북 띠 아래 전용 슬림 바(흐름 배치) --- */
+html.v54[data-tv="1"] .tv-news {
+  position: relative !important;
+  top: auto !important; left: auto !important;
+  transform: none !important;
+  width: 100% !important;
+  flex: 0 0 auto;
+  margin: 0;
+  align-items: stretch;
+  border-radius: 12px;
+  box-shadow: 0 5px 11px -6px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .28), inset 0 0 0 1.5px rgba(255, 224, 150, .62);
+}
+html.v54[data-tv="1"] .tv-news.show { display: flex; opacity: 1; transform: none; }
+html.v54[data-tv="1"] .tv-news-tag {
+  font-size: 14.5px; padding: 3px 11px 3px 9px; border-radius: 11px 0 0 11px;
+  gap: 3px;
+}
+html.v54[data-tv="1"] .tv-news-view { padding: 4px 12px 4px 0; }
+html.v54[data-tv="1"] .tv-news-track {
+  font-size: 16.5px; line-height: 1.2; padding-left: 0; animation: none !important;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+}
+
+/* --- 🎙️ 캐스터 해설 배너: 플로팅(bottom 고정) X → 맨 아래 흐름 배치 (18홀 타일 안 가림) --- */
+html.v54[data-tv="1"] .tv-cast {
+  position: relative !important;
+  bottom: auto !important; left: auto !important;
+  transform: none !important;
+  width: 100% !important;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 5px 12px 6px;
+  border-radius: 14px;
+  gap: 10px;
+  background: linear-gradient(180deg, #123726 0%, #0C2318 100%);
+  box-shadow: 0 8px 16px -8px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .2), inset 0 0 0 1.5px rgba(232, 185, 86, .6);
+}
+html.v54[data-tv="1"] .tv-cast.show { display: flex; opacity: 1; transform: none; }
+html.v54[data-tv="1"] .tv-cast-badge { font-size: 13.5px; padding: 3px 10px; box-shadow: 0 2px 0 #9B7522, inset 0 1px 0 rgba(255, 255, 255, .75); }
+html.v54[data-tv="1"] .tv-cast-text { font-size: 17.5px; line-height: 1.22; letter-spacing: -.03em; }
+
+/* --- ✨ 1위 행 황금빛 반짝 하이라이트 (1위 교체 순간) --- */
+html.v54[data-theme="clubhouse"][data-tv="1"] .tv-rrow.tv-first.v54-gold {
+  position: relative; overflow: hidden;
+  background-image:
+    linear-gradient(100deg, #FFE59A 0%, #FFD052 12%, #FFFBE6 25%, #FFDF70 35%, #F7BE36 52%, #E7A41E 68%, #FFD35A 85%, #FFE59A 100%);
+  background-size: 300% 100%;
+  background-position: 50% 0;
+  box-shadow:
+    0 0 0 2.5px #F59E0B,
+    0 0 0 5px rgba(253, 224, 71, .5),
+    0 0 24px 3px rgba(253, 224, 71, .85),
+    0 10px 16px -8px rgba(150, 108, 26, .55),
+    inset 0 1.5px 0 rgba(255, 255, 255, .92);
+  color: #4A3005;
+}
+@keyframes v54GoldSweep {
+  0% { background-position: 118% 0; }
+  100% { background-position: -118% 0; }
+}
+html.v54[data-theme="clubhouse"][data-tv="1"] .tv-rrow.tv-first.v54-gold::before {
+  content: '';
+  position: absolute; left: 0; right: 0; top: 0; height: 48%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .55), rgba(255, 255, 255, 0));
+  pointer-events: none;
+}
+html.v54[data-theme="clubhouse"][data-tv="1"] .tv-rrow.tv-first.v54-gold::after {
+  content: none;
+}
+html.v54[data-theme="clubhouse"][data-tv="1"] .tv-rrow.tv-first.v54-gold .v54-spark {
+  position: absolute; z-index: 4; pointer-events: none;
+  color: #FFFCEC; font-weight: 900; line-height: 1;
+  text-shadow: 0 0 5px #FFF6C8, 0 0 11px #FFD85E, 0 0 18px rgba(253, 224, 71, .9), 0 1px 0 #B8860B;
+  animation: v54Sparkle 0.9s ease-in-out infinite alternate;
+}
+html.v54[data-theme="clubhouse"][data-tv="1"] .tv-rrow.tv-first.v54-gold .v54-spark.sp1 { top: 4px; left: 31%; font-size: 22px; }
+html.v54[data-theme="clubhouse"][data-tv="1"] .tv-rrow.tv-first.v54-gold .v54-spark.sp2 { bottom: 3px; left: 45%; font-size: 17px; }
+html.v54[data-theme="clubhouse"][data-tv="1"] .tv-rrow.tv-first.v54-gold .v54-spark.sp3 { top: 3px; left: 62%; font-size: 15px; }
+@keyframes v54Sparkle {
+  from { transform: scale(.8) rotate(-12deg); opacity: .7; }
+  to { transform: scale(1.15) rotate(12deg); opacity: 1; }
+}
+html.v54[data-theme="clubhouse"][data-tv="1"] .tv-rrow.tv-first.v54-gold .tv-rname,
+html.v54[data-theme="clubhouse"][data-tv="1"] .tv-rrow.tv-first.v54-gold .tv-rrank,
+html.v54[data-theme="clubhouse"][data-tv="1"] .tv-rrow.tv-first.v54-gold .tv-rmoney,
+html.v54[data-theme="clubhouse"][data-tv="1"] .tv-rrow.tv-first.v54-gold .tv-rpar,
+html.v54[data-theme="clubhouse"][data-tv="1"] .tv-rrow.tv-first.v54-gold .tv-rwins { color: #4A3005; }
+
+/* --- 세로 768×1024 압축 (속보·캐스터 흐름 바가 들어와도 docH 1024 유지) --- */
+@media (max-width: 900px), (orientation: portrait) {
+  html.v54[data-tv="1"] .tv-topbar { padding: 5px 12px 5px 14px; }
+  html.v54[data-tv="1"] .tv-brand-title { font-size: 23px; }
+  html.v54[data-tv="1"] .tv-brand-title .ico3 { width: 28px; height: 28px; }
+  html.v54[data-tv="1"] .tv-livepill { font-size: 13.5px; padding: 3px 10px; }
+  html.v54[data-tv="1"] .tv-date { font-size: 16px; }
+  html.v54[data-tv="1"] .tv-chip { font-size: 13.5px; padding: 2px 9px; }
+  html.v54[data-tv="1"] .tv-bar .pill-btn { min-height: 30px; padding: 0 9px; font-size: 12.5px; }
+  html.v54[data-tv="1"] .tv-brand-title .ico3 { width: 27px; height: 27px; }
+
+  html.v54[data-tv="1"] .tv-guinness { gap: 6px; }
+  html.v54[data-theme="clubhouse"][data-tv="1"] .tv-gcard { padding: 2px 8px 2px 5px; border-radius: 13px; }
+  html.v54[data-theme="clubhouse"][data-tv="1"] .tv-ghead { padding-right: 10px; }
+  html.v54[data-tv="1"] .tv-gico { width: 26px; height: 26px; }
+  html.v54[data-theme="clubhouse"][data-tv="1"] .tv-gtitle { font-size: 10.5px; }
+  html.v54[data-theme="clubhouse"][data-tv="1"] .tv-gval { font-size: 14px; }
+
+  html.v54[data-tv="1"] .tv-grid { gap: 5px; }
+
+  /* 현재 홀 라이브 보드 */
+  html.v54[data-tv="1"] .tv-liveboard { padding: 7px 12px 8px; border-radius: 18px; column-gap: 7px; }
+  html.v54[data-tv="1"] .tv-hole-no { font-size: 56px; }
+  html.v54[data-tv="1"] .tv-pin { font-size: 12px; padding: 2px 8px; }
+  html.v54[data-tv="1"] .tv-stake { padding: 4px 12px; border-radius: 12px; }
+  html.v54[data-tv="1"] .tv-stake-amt { font-size: 30px; }
+  html.v54[data-tv="1"] .tv-stake-sub { font-size: 13px; }
+  html.v54[data-tv="1"] .tv-result { min-height: 36px; margin: 4px 0 0; padding: 3px 10px; font-size: 22px; border-radius: 12px; }
+  html.v54[data-tv="1"] .tv-team { margin-top: 5px; padding: 4px 7px 5px; border-radius: 13px; }
+  html.v54[data-tv="1"] .tv-team-head { margin-bottom: 3px; gap: 3px; }
+  html.v54[data-tv="1"] .tv-team-title { font-size: 17px; }
+  html.v54[data-tv="1"] .tv-team-sum { font-size: 12px; }
+  html.v54[data-tv="1"] .tv-team-chip { font-size: 11px; padding: 1px 7px; }
+  html.v54[data-tv="1"] .tv-team-cards { gap: 4px; }
+  html.v54[data-tv="1"] .tv-pcard { padding: 3px 6px 4px; border-radius: 9px; }
+  html.v54[data-tv="1"] .tv-pname { font-size: 24px; }
+  html.v54[data-tv="1"] .tv-pstate { font-size: 11px; padding: 1px 6px; }
+  html.v54[data-tv="1"] .tv-pscore { font-size: 20px; }
+  html.v54[data-tv="1"] .tv-pscore small { font-size: 12.5px; }
+  html.v54[data-tv="1"] .tv-pscore.tv-sc-empty { font-size: 16px; }
+  html.v54[data-tv="1"] .tv-pname .p-avatar.tv { width: 22px; height: 22px; }
+
+  /* 오늘의 실시간 순위 */
+  html.v54[data-tv="1"] .tv-side { padding: 6px 12px 7px; border-radius: 18px; }
+  html.v54[data-tv="1"] .tv-side-title { font-size: 18px; }
+  html.v54[data-tv="1"] .tv-side-sub { font-size: 12.5px; padding: 2px 9px 2px 6px; }
+  html.v54[data-tv="1"] .tv-rank-list { gap: 3px; margin-top: 3px; }
+  html.v54[data-tv="1"] .tv-rrow { grid-template-columns: 40px minmax(0, 1fr) auto 54px 46px; gap: 6px; padding: 2px 9px; border-radius: 11px; }
+  html.v54[data-tv="1"] .tv-rrank { font-size: 21px; }
+  html.v54[data-tv="1"] .tv-rrow.tv-first .tv-rrank { font-size: 27px; }
+  html.v54[data-tv="1"] .tv-rname { font-size: 25px; }
+  html.v54[data-tv="1"] .tv-rmoney { font-size: 19px; }
+  html.v54[data-tv="1"] .tv-rpar { font-size: 17px; }
+  html.v54[data-tv="1"] .tv-rwins { font-size: 14px; }
+  html.v54[data-tv="1"] .tv-medal { width: 34px; height: 34px; }
+  html.v54[data-tv="1"] .tv-medal b { font-size: 12px; }
+  html.v54[data-tv="1"] .tv-rname .p-avatar.tv { width: 27px; height: 27px; }
+
+  /* 18홀 팀·승패 현황판 */
+  html.v54[data-tv="1"] .tv-holeboard { padding: 5px 12px 7px; border-radius: 18px; }
+  html.v54[data-tv="1"] .tv-gridhead { margin-top: 0; flex-wrap: nowrap; }
+  html.v54[data-tv="1"] .tv-gridhead .tv-side-title { font-size: 16.5px; }
+  html.v54[data-tv="1"] .tv-holeboard .tv-side-sub { padding: 1px 8px; font-size: 11px; }
+  html.v54[data-tv="1"] .tv-legend { font-size: 11px; gap: 7px; }
+  html.v54[data-tv="1"] .tv-legend i { width: 9px; height: 9px; }
+  html.v54[data-tv="1"] .tv-hgrid { grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 5px; margin-top: 3px; }
+  html.v54[data-tv="1"] .tv-hcell { padding: 2px 2px; border-radius: 10px; }
+  html.v54[data-tv="1"] .tv-hno { font-size: 14.5px; }
+  html.v54[data-tv="1"] .tv-hres { font-size: 10.5px; padding: 2px 6px 2.5px; }
+  html.v54[data-tv="1"] .tv-hteams { font-size: 12.5px; line-height: 1.16; gap: 0 4px; margin-top: 1px; }
+  html.v54[data-tv="1"] .tv-hmult { font-size: 9.5px; }
+}
+
+
+/* ------------------------------------------------------------------ *
+ * 6) v54 실제 앱 추가분: 토스트 · 인원 모달 · 탭 닫기 · 황금 강조 · 숨김
+ * ------------------------------------------------------------------ */
+#v54Quick[hidden], #v54InputBadge[hidden] { display: none !important; }
+#v54CountChip:disabled { opacity: .55; pointer-events: none; }
+#v54Idm .v54-idm-av.is-cur { box-shadow: 0 0 0 3px #E8C56E, 0 8px 14px -8px rgba(0, 0, 0, .65), inset 0 1.5px 0 #FFFFFF; }
+#v54Idm .v54-idm-tv.is-cur { box-shadow: 0 0 0 3px #E8C56E, 0 10px 16px -8px rgba(0, 0, 0, .7), inset 0 1.5px 0 rgba(255, 255, 255, .72); }
+#v54Quick .v54q-mic.is-listening { background: linear-gradient(180deg, #B91C1C 0%, #7F1D1D 100%); color: #FFF8E7; box-shadow: inset 0 0 0 1.5px #FDE68A, 0 0 14px rgba(253, 224, 71, .7); }
+#v54Toast {
+  position: fixed; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom));
+  transform: translateX(-50%) translateY(10px); z-index: 2720;
+  max-width: min(92vw, 430px); padding: 10px 14px; border-radius: 14px;
+  background: linear-gradient(180deg, #234F36 0%, #12301F 100%); color: #FFF8E7;
+  font-size: 12.5px; font-weight: 800; letter-spacing: -.02em; line-height: 1.4; text-align: center;
+  box-shadow: 0 12px 26px -12px rgba(0, 0, 0, .7), inset 0 0 0 1px rgba(232, 197, 110, .55), inset 0 1.5px 0 rgba(255, 255, 255, .2);
+  opacity: 0; pointer-events: none; transition: opacity .2s ease, transform .25s ease; white-space: pre-line;
+}
+#v54Toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+html[data-tv="1"] #v54Toast { bottom: calc(20px + env(safe-area-inset-bottom)); }
+
+/* 👥 오늘 인원 설정 모달 */
+#v54CountModal { z-index: 2650; }
+.v54-cm-card { width: 100%; max-width: 356px; }
+.v54-cm-sub { font-size: 11.5px; font-weight: 700; line-height: 1.45; color: var(--quiet); margin-bottom: 4px; }
+.v54-cm-sub b { color: var(--text); }
+.v54-cm-members { display: flex; gap: 6px; justify-content: space-between; margin-top: 10px; }
+.v54-cm-mem {
+  flex: 1 1 0; min-width: 0; appearance: none; border: 0; cursor: pointer;
+  padding: 8px 2px 6px; border-radius: 14px;
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  background: var(--fill); color: var(--text); box-shadow: inset 0 0 0 1.5px var(--edge);
+  font: inherit; transition: transform .08s ease;
+}
+.v54-cm-mem:active { transform: translateY(2px); }
+.v54-cm-mem img { width: 42px; height: 42px; border-radius: 50%; object-fit: cover; background: #F1E7CF; box-shadow: 0 0 0 2px rgba(197, 155, 56, .45); }
+.v54-cm-mem b { font-size: 15px; font-weight: 900; letter-spacing: -.04em; line-height: 1.1; }
+.v54-cm-mem:not(.on) { opacity: .5; filter: grayscale(.6); }
+.v54-cm-mem.on { background: linear-gradient(180deg, #27573C 0%, #143A26 100%); color: #FFF8E7; box-shadow: 0 0 0 2.5px #E8C56E, 0 6px 10px -5px rgba(0, 0, 0, .55), inset 0 1.5px 0 rgba(255, 255, 255, .22); }
+.v54-cm-mem.on img { box-shadow: 0 0 0 2px #E8C56E; }
+.v54-cm-count { margin-top: 8px; font-size: 12px; font-weight: 900; color: var(--text); letter-spacing: -.02em; }
+.v54-cm-fmt { display: none; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
+.v54-cm-fmt.show { display: grid; }
+.v54-cm-fmt button {
+  appearance: none; border: 0; cursor: pointer; min-height: 44px; padding: 4px 6px; border-radius: 12px;
+  font: inherit; font-size: 12.5px; font-weight: 900; line-height: 1.2;
+  background: var(--fill); color: var(--text); box-shadow: inset 0 0 0 1.5px var(--edge);
+}
+.v54-cm-fmt button small { display: block; font-size: 10px; font-weight: 800; opacity: .72; }
+.v54-cm-fmt button.on { background: linear-gradient(180deg, #27573C 0%, #143A26 100%); color: #FFF8E7; box-shadow: 0 0 0 2px #E8C56E, inset 0 1.5px 0 rgba(255, 255, 255, .22); }
+.v54-cm-hint { margin-top: 8px; padding: 8px 10px; border-radius: 11px; background: var(--fill); font-size: 11px; font-weight: 700; line-height: 1.45; color: var(--quiet); box-shadow: inset 0 0 0 1px var(--edge); }
+.v54-cm-actions { display: flex; gap: 6px; margin-top: 10px; }
+.v54-cm-actions button { flex: 1 1 0; height: 42px; }
+
+/* 관전모드 흐름 바: 탭해서 닫기 가능 */
+html.v54[data-tv="1"] .tv-news, html.v54[data-tv="1"] .tv-cast { pointer-events: auto; cursor: pointer; }
+
+/* ✨ 1위 교체 황금빛 반짝 — 순간 강조(.v54-gold) */
+html.v54[data-theme="clubhouse"][data-tv="1"] .tv-rrow.tv-first.v54-gold {
+  animation: v54GoldSweep 2.8s linear infinite;
+}
+
+/* ------------------------------------------------------------------ *
+ * 7) 추가 압축: iPad 가로(1024×768)에서도 속보·캐스터 흐름 바 포함 한 화면
+ * ------------------------------------------------------------------ */
+@media (min-width: 901px) and (orientation: landscape) {
+  html.v54[data-tv="1"] body { padding-top: 4px; padding-bottom: 4px; }
+  html.v54[data-tv="1"] .wrap { gap: 4px; }
+  html.v54[data-tv="1"] .tv-news { border-radius: 10px; }
+  html.v54[data-tv="1"] .tv-news-tag { font-size: 13px; padding: 2px 9px 2px 8px; }
+  html.v54[data-tv="1"] .tv-news-view { padding: 2px 10px 2px 0; }
+  html.v54[data-tv="1"] .tv-news-track { font-size: 14.5px; }
+  html.v54[data-tv="1"] .tv-cast { padding: 3px 10px 4px; border-radius: 12px; gap: 8px; }
+  html.v54[data-tv="1"] .tv-cast-badge { font-size: 12.5px; padding: 2px 9px; }
+  html.v54[data-tv="1"] .tv-cast-text { font-size: 15.5px; }
+}
+
+/* S23(≤430px) 시트바: 날짜가 4개 이상이어도 가로 넘침 없이 한 줄에 */
+@media (max-width: 430px) {
+  html.v54[data-tv="0"] .sheet-bar { gap: 3px; }
+  html.v54[data-tv="0"] .sheet-tab { padding: 0 6px !important; font-size: 10.5px !important; letter-spacing: -.04em; }
+  html.v54[data-tv="0"] .sheet-add { padding: 0 6px !important; font-size: 10.5px !important; }
+  html.v54[data-tv="0"] .sheet-tab .ico { width: 11px; height: 11px; margin-right: 1px; }
+}
+
 </style>
 </body>
 </html>

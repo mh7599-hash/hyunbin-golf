@@ -5449,14 +5449,14 @@ function v54NormMode(mode, members) {
   var n = (members && members.length) || 5;
   if (n === 2) return '1v1';
   if (n === 3) return mode === '2v1' ? '2v1' : '1v1k';
-  if (n === 4) return '2v2';
+  if (n === 4) return mode === '1v1v1v1' ? '1v1v1v1' : '2v2';
   return '2v2k';
 }
 function v54Needs(members, teamMode) {
   var n = members.length, mode = v54NormMode(teamMode, members);
   if (n === 2) return { '1': 1, '2': 1, K: 0, mode: mode };
   if (n === 3) return mode === '2v1' ? { '1': 2, '2': 1, K: 0, mode: mode } : { '1': 1, '2': 1, K: 1, mode: mode };
-  if (n === 4) return { '1': 2, '2': 2, K: 0, mode: mode };
+  if (n === 4) return mode === '1v1v1v1' ? { '1': 0, '2': 0, K: 0, mode: mode } : { '1': 2, '2': 2, K: 0, mode: mode };
   return { '1': 2, '2': 2, K: 1, mode: mode };
 }
 function v54CfgFromObj(o) {
@@ -5464,7 +5464,8 @@ function v54CfgFromObj(o) {
   var members = v54NormMembers(o.members);
   var teamMode = v54NormMode(o.teamMode, members);
   var needs = v54Needs(members, teamMode);
-  return { members: members, teamMode: teamMode, needs: needs, size: members.length, pickTarget: needs['1'] + needs['2'] + needs.K - 1 };
+  var pickT = (teamMode === '1v1v1v1') ? members.length : (needs['1'] + needs['2'] + needs.K - 1);
+  return { members: members, teamMode: teamMode, needs: needs, size: members.length, pickTarget: pickT };
 }
 function v54CfgOf(sh) { return v54CfgFromObj(sh || {}); }
 function v54CurrentCfg() {
@@ -5474,8 +5475,163 @@ function v54MemberSet(cfg) { var o = {}; for (var i = 0; i < cfg.members.length;
 function v54ModeLabel(n, mode) {
   if (n <= 2) return '2인 1:1';
   if (n === 3) return mode === '2v1' ? '3인 2+1' : '3인 1:1:1';
-  if (n === 4) return '4인 2:2';
+  if (n === 4) return mode === '1v1v1v1' ? '4인 1:1:1:1 개인전' : '4인 2:2';
   return '5인 2:2+깍';
+}
+/* ===== v56 helpers: ① Par 자동 매칭 ② 1초 입력 토글 ③ 4인 1:1:1:1 개인전 ===== */
+/* --- ③ 개인전 --- */
+function v56IsIndivCfg(cfg) { return !!cfg && cfg.teamMode === '1v1v1v1'; }
+function v56IndivWinner(result) { var m = /^I([0-4])$/.exec(String(result || '')); return m ? Number(m[1]) : -1; }
+function v56HoleDecided(hd, info, cfg) {
+  if (!hd || !info || !info.valid) return false;
+  var r = hd.result || '';
+  if (v56IsIndivCfg(cfg)) return v56IndivWinner(r) >= 0;
+  return r === '1' || r === '2';
+}
+function v56AddHoleTo(money, wins, cfg, info, result, delta) {
+  if (!cfg || !info) return;
+  var k, i;
+  if (v56IsIndivCfg(cfg)) {
+    var wi = v56IndivWinner(result);
+    for (k = 0; k < cfg.members.length; k++) {
+      i = cfg.members[k];
+      if (i === wi) wins[i] += 1; else money[i] += delta;
+    }
+    return;
+  }
+  for (k = 0; k < cfg.members.length; k++) {
+    i = cfg.members[k];
+    var team = info.resolved[i];
+    if (team === result) wins[i] += 1;
+    else if (team === '1' || team === '2') money[i] += delta;
+  }
+}
+function v56IndivAuto(data, cfg) {
+  try {
+    var best = null, winners = [];
+    for (var k = 0; k < cfg.members.length; k++) {
+      var i = cfg.members[k];
+      var sc = (data && data.scores && data.scores[i]) || '';
+      if (!sc || !(sc in SCORE_PAR_MAP)) return null;
+      var val = SCORE_PAR_MAP[sc];
+      if (best === null || val < best) { best = val; winners = [i]; }
+      else if (val === best) winners.push(i);
+    }
+    if (winners.length === 1) return 'I' + winners[0];
+    return 'D';
+  } catch (e) { return null; }
+}
+function v56IndivScoredCnt(data, cfg) {
+  var n = 0;
+  try {
+    for (var k = 0; k < cfg.members.length; k++) {
+      var sc = (data && data.scores && data.scores[cfg.members[k]]) || '';
+      if (sc && (sc in SCORE_PAR_MAP)) n++;
+    }
+  } catch (e) {}
+  return n;
+}
+function v56SetResult(r) {
+  if (isLockedDate(getSettings().date)) return;
+  if (holeLockedNow(getSettings().date, currentHole)) return;
+  clearAutoAdvance();
+  pushUndo();
+  const cur = getHole(currentHole);
+  const was = cur.result === r;
+  cur.result = was ? '' : r;
+  saveHole(currentHole, cur);
+  if (!was) { try { playSfx(r === 'D' ? 'draw' : 'win'); } catch (e) {} }
+  markHoleHotIfComplete(currentHole);
+  render();
+  if (!was) scheduleAutoAdvance();
+}
+function v56Toast(msg, ms) {
+  try { if (window.V54 && typeof V54.toast === 'function') { V54.toast(msg, ms || 3200); return; } } catch (e) {}
+  try { if (typeof v54Toast === 'function') v54Toast(msg, ms || 3200); } catch (e) {}
+}
+/* --- ② 1초 입력 ON/OFF (기기별 localStorage, 기본 ON) --- */
+function v56QuickOn() { try { return prefGet('v56_quick_on') !== '0'; } catch (e) { return true; } }
+function v56SetQuickOn(on) { try { prefSet('v56_quick_on', on ? '1' : '0'); } catch (e) {} v56SyncQuickToggle(); }
+function v56ToggleQuick() {
+  var next = !v56QuickOn();
+  v56SetQuickOn(next);
+  try { if (typeof render === 'function') render(); } catch (e) {}
+  v56Toast(next ? '📲 내 점수 1초 입력 카드 ON' : '📲 내 점수 1초 입력 카드 OFF — 설정에서 다시 켤 수 있어요', 2400);
+}
+function v56SyncQuickToggle() {
+  try {
+    var b = document.getElementById('v56QuickToggle');
+    if (!b) return;
+    var on = v56QuickOn();
+    b.textContent = on ? '📲 1초 입력 ON' : '📲 1초 입력 OFF';
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    b.setAttribute('aria-label', '내 점수 1초 입력 ' + (on ? '켜짐 — 누르면 끄기' : '꺼짐 — 누르면 켜기'));
+    b.classList.toggle('active', on);
+  } catch (e) {}
+}
+/* --- ① 골프장 Par 자동 매칭 (GP는 지연 로딩, 웹·미니는 내장 — 아래 V56_COURSE_PARS 초기값은 빌드별로 다름) --- */
+var V56_COURSE_PARS = {};
+var V56_COURSE_COMBOS = {};
+var V56_COURSE_PARS_STATE = 0; /* 0=미로드 · 1=로드중 · 2=완료 — 골프장 입력 때 assets/course-pars.json 지연 로딩 */
+function v56LoadCoursePars(cb) {
+  if (V56_COURSE_PARS_STATE === 2) { if (cb) cb(); return; }
+  if (V56_COURSE_PARS_STATE === 1) { if (cb) setTimeout(cb, 120); return; }
+  V56_COURSE_PARS_STATE = 1;
+  try {
+    fetch('assets/course-pars.json', { cache: 'force-cache' })
+      .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+      .then(function (obj) {
+        if (obj && typeof obj === 'object' && obj.pars) {
+          var pars = obj.pars || {}, combos = obj.combos || {}, k;
+          for (k in pars) if (Object.prototype.hasOwnProperty.call(pars, k)) V56_COURSE_PARS[k] = String(pars[k]);
+          for (k in combos) if (Object.prototype.hasOwnProperty.call(combos, k)) V56_COURSE_COMBOS[k] = String(combos[k]);
+          V56_COURSE_PARS_STATE = 2;
+        } else { V56_COURSE_PARS_STATE = 0; }
+        if (cb) cb();
+      })
+      .catch(function () { V56_COURSE_PARS_STATE = 0; if (cb) cb(); });
+  } catch (e) { V56_COURSE_PARS_STATE = 0; if (cb) cb(); }
+}
+function v56CourseParSum(pstr) {
+  if (!pstr || String(pstr).length !== 18) return 0;
+  var s = 0;
+  for (var i = 0; i < 18; i++) s += Number(String(pstr).charAt(i)) || 0;
+  return s;
+}
+function v56GetCoursePars(name) {
+  var nm = normCourseName(name);
+  if (!nm) return null;
+  if (Object.prototype.hasOwnProperty.call(V56_COURSE_PARS, nm)) return V56_COURSE_PARS[nm];
+  return null;
+}
+function v56ComboHint(name) {
+  var nm = normCourseName(name);
+  return (nm && Object.prototype.hasOwnProperty.call(V56_COURSE_COMBOS, nm)) ? V56_COURSE_COMBOS[nm] : '';
+}
+function v56ApplyCoursePars(name) {
+  try {
+    var nm = normCourseName(name);
+    var pstr = v56GetCoursePars(nm);
+    var s = getSettings();
+    if (!pstr || pstr.length !== 18) {
+      return { applied: 0, kept: 0, found: false, total: 0, combo: v56ComboHint(nm) };
+    }
+    if (isLockedDate(s.date)) return { applied: 0, kept: 0, found: true, total: v56CourseParSum(pstr), combo: '' };
+    var applied = 0, kept = 0;
+    for (var h = 1; h <= 18; h++) {
+      var hd = getHole(h);
+      var hasScore = !!(hd.scores && hd.scores.some(function (v) { return !!v; }));
+      var hasResult = !!(hd.result);
+      if (hasScore || hasResult) { kept++; continue; }
+      var np = Number(pstr.charAt(h - 1));
+      if (np !== 3 && np !== 4 && np !== 5) continue;
+      if (Number(hd.par) !== np) {
+        saveHole(h, { picks: hd.picks, scores: hd.scores, result: hd.result, par: np });
+        applied++;
+      }
+    }
+    return { applied: applied, kept: kept, found: true, total: v56CourseParSum(pstr), combo: '' };
+  } catch (e) { return { applied: 0, kept: 0, found: false, total: 0, combo: '' }; }
 }
 function v54GetMeRaw() { try { return prefGet('v54_me'); } catch (e) { return null; } }
 function v54GetMe() {
@@ -6001,7 +6157,7 @@ function getHole(h) {
     const picks = raw.map(v => (v === '1' || v === '2' || v === 'K') ? v : '');
     const rawSc = Array.isArray(d.scores) && d.scores.length === 5 ? d.scores : ['', '', '', '', ''];
     const scores = rawSc.map(v => HOLE_SCORES.includes(v) ? v : '');
-    const result = (d.result === '1' || d.result === '2' || d.result === 'D') ? d.result : '';
+    const result = (d.result === '1' || d.result === '2' || d.result === 'D' || /^I[0-4]$/.test(String(d.result || ''))) ? d.result : '';
     const par = holeParOf(d, h);
     const by = (d && typeof d.by === 'string') ? d.by : '';
     const at = (d && Number(d.at)) ? Number(d.at) : 0;
@@ -6024,6 +6180,7 @@ function saveHole(h, data) {
 function resolveHole(picks, members, teamMode) {
   const cfg = (members && members.length >= 2) ? v54CfgFromObj({ members: members, teamMode: teamMode }) : v54CurrentCfg();
   const mem = cfg.members, needs = cfg.needs;
+  if (cfg.teamMode === '1v1v1v1') return { resolved: ['', '', '', '', ''], autoIdx: -1, valid: true, c1: 0, c2: 0, cK: 0, needs: needs, members: mem, indiv: true };
   const raw = Array.isArray(picks) ? picks : [];
   const resolved = ['', '', '', '', ''];
   let c1 = 0, c2 = 0, cK = 0, emptyIdx = -1, emptyCnt = 0;
@@ -6060,6 +6217,7 @@ function resolveHole(picks, members, teamMode) {
 function computeAutoResult(data, members, teamMode) {
   try {
     const cfg = (members && members.length >= 2) ? v54CfgFromObj({ members: members, teamMode: teamMode }) : v54CurrentCfg();
+    if (cfg.teamMode === '1v1v1v1') return v56IndivAuto(data || {}, cfg);
     const info = resolveHole((data && data.picks) || [], cfg.members, cfg.teamMode);
     if (!info.valid) return null;
     const sums = { '1': 0, '2': 0 };
@@ -6099,16 +6257,11 @@ function computeAll() {
       dones[h] = true;
       played++;
       mult = settings.carry ? mult + 1 : 1;
-    } else if (info.valid && (data.result === '1' || data.result === '2')) {
+    } else if (v56HoleDecided(data, info, cfg)) {
       dones[h] = true;
       played++;
       const delta = settings.stake * mult;
-      for (let k = 0; k < cfg.members.length; k++) {
-        const i = cfg.members[k];
-        const team = info.resolved[i];
-        if (team === data.result) { wins[i] += 1; }
-        else if (team === '1' || team === '2') { money[i] += delta; }
-      }
+      v56AddHoleTo(money, wins, cfg, info, data.result, delta);
       mult = 1;
     } else {
       dones[h] = false;
@@ -6208,13 +6361,10 @@ function render() {
       const hd = sh.holes[hh] || { picks: ['', '', '', '', ''], result: '' };
       const hi = resolveHole(hd.picks, v54cfg.members, v54cfg.teamMode);
       if (hd.result === 'D') { pl++; mult = sh.carry ? mult + 1 : 1; }
-      else if (hi.valid && (hd.result === '1' || hd.result === '2')) {
+      else if (v56HoleDecided(hd, hi, v54cfg)) {
         pl++;
         const delta = (sh.stake || 2000) * mult;
-        for (let i = 0; i < 5; i++) {
-          if (hi.resolved[i] === hd.result) w[i]++;
-          else if (hi.resolved[i] === '1' || hi.resolved[i] === '2') m[i] += delta;
-        }
+        v56AddHoleTo(m, w, v54cfg, hi, hd.result, delta);
         mult = 1;
       }
     }
@@ -6443,7 +6593,17 @@ function render() {
         const td = document.createElement('td');
         const t = hi.resolved[pi];
         const tCh = t === '1' ? '빨' : (t === '2' ? '파' : '');
-        if (hd.result === 'D') {
+        if (v56IsIndivCfg(v54cfg)) {
+          const wiS = v56IndivWinner(hd.result);
+          if (hd.result === 'D' && hi.valid) {
+            const sp = document.createElement('span'); sp.className = 'tag-cell tag-d'; sp.textContent = '무'; td.appendChild(sp);
+          } else if (wiS >= 0) {
+            const sp = document.createElement('span');
+            if (wiS === pi) { sp.className = 'tag-cell tag-iw'; sp.textContent = '승'; }
+            else { sp.className = 'tag-cell tag-il'; sp.textContent = '패'; }
+            td.appendChild(sp);
+          } else td.textContent = '-';
+        } else if (hd.result === 'D') {
           if (t === 'K') {
             const sp = document.createElement('span'); sp.className = 'tag-cell tag-k'; sp.textContent = '깍'; td.appendChild(sp);
           } else if (t === '1' || t === '2') {
@@ -6470,7 +6630,21 @@ function render() {
       }
 
       const tdR = document.createElement('td');
-      if (hd.result === 'D') {
+      if (v56IsIndivCfg(v54cfg)) {
+        const wiR = v56IndivWinner(hd.result);
+        if (hd.result === 'D') {
+          tdR.textContent = '무승부';
+          tdR.style.color = 'var(--amber)';
+          tdR.style.fontWeight = '700';
+        } else if (wiR >= 0) {
+          tdR.textContent = PLAYERS[wiR] + ' 승 ' + fmtShort(settings.stake * hm);
+          tdR.style.color = 'var(--amber)';
+          tdR.style.fontWeight = '700';
+        } else {
+          tdR.textContent = '-';
+          tdR.style.color = 'var(--quiet)';
+        }
+      } else if (hd.result === 'D') {
         tdR.textContent = '무승부';
         tdR.style.color = 'var(--amber)';
         tdR.style.fontWeight = '700';
@@ -6522,13 +6696,10 @@ function render() {
         if (hd.result === 'D') {
           pl++;
           mult = sh.carry ? mult + 1 : 1;
-        } else if (hi.valid && (hd.result === '1' || hd.result === '2')) {
+        } else if (v56HoleDecided(hd, hi, v54cfg)) {
           pl++;
           const delta = (sh.stake || 2000) * mult;
-          for (let i = 0; i < 5; i++) {
-            if (hi.resolved[i] === hd.result) w[i]++;
-            else if (hi.resolved[i] === '1' || hi.resolved[i] === '2') m[i] += delta;
-          }
+          v56AddHoleTo(m, w, v54cfg, hi, hd.result, delta);
           mult = 1;
         }
       }
@@ -6849,7 +7020,7 @@ function render() {
     apBtn.disabled = locked || info.valid;
     apBtn.innerHTML = info.valid ? (ico('lock') + ' 뽑기 완료') : (ico('dice') + ' 편뽑기');
   }
-  if (apBtn) apBtn.style.display = (!locked && completeHoleNow) ? 'none' : '';
+  if (apBtn) apBtn.style.display = (v56IsIndivCfg(v54cfg) || (!locked && completeHoleNow)) ? 'none' : '';
   const editHoleBtnEl = document.getElementById('editHoleBtn');
   if (editHoleBtnEl) {
     if (!locked && completeHoleNow) {
@@ -6868,7 +7039,7 @@ function render() {
       if (!resolveHole(getHole(hh).picks).valid) { anyUnpicked = true; break; }
     }
     fpBtn.disabled = locked || !anyUnpicked || isShuffling;
-    fpBtn.style.display = (anyUnpicked && !locked && !isShuffling) ? '' : 'none';
+    fpBtn.style.display = (!v56IsIndivCfg(v54cfg) && anyUnpicked && !locked && !isShuffling) ? '' : 'none';
   }
 
   const statusBadge = document.getElementById('statusBadge');
@@ -6884,6 +7055,9 @@ function render() {
   } else if (data.result === 'D') {
     statusBadge.textContent = '무승부';
     statusBadge.className = 'badge mult';
+  } else if (v56IsIndivCfg(v54cfg)) {
+    if (v56IndivWinner(data.result) >= 0) { statusBadge.textContent = '완료'; statusBadge.className = 'badge ok'; }
+    else { statusBadge.textContent = v56IndivScoredCnt(data, v54cfg) + '/' + v54cfg.members.length + '명'; statusBadge.className = 'badge'; }
   } else if (info.valid) {
     statusBadge.textContent = '완료';
     statusBadge.className = 'badge ok';
@@ -6892,15 +7066,49 @@ function render() {
     statusBadge.className = 'badge';
   }
 
-  const r1 = document.getElementById('res1');
-  const rD = document.getElementById('resD');
-  const r2 = document.getElementById('res2');
-  r1.className = 'res-btn' + (data.result === '1' ? ' on-1' : '');
-  rD.className = 'res-btn' + (data.result === 'D' ? ' on-d' : '');
-  r2.className = 'res-btn' + (data.result === '2' ? ' on-2' : '');
-  r1.disabled = locked || holeLocked;
-  rD.disabled = locked || holeLocked;
-  r2.disabled = locked || holeLocked;
+  const resBoxEl = document.querySelector('.result-btns');
+  if (resBoxEl) {
+    const indivOn = v56IsIndivCfg(v54cfg);
+    resBoxEl.classList.toggle('v56-indiv', indivOn);
+    const extraI = document.getElementById('v56IndivRes');
+    if (indivOn) {
+      if (!extraI) {
+        const boxI = document.createElement('div');
+        boxI.id = 'v56IndivRes';
+        resBoxEl.appendChild(boxI);
+        boxI.addEventListener('click', function (ev) {
+          const b = ev.target && ev.target.closest ? ev.target.closest('[data-ires]') : null;
+          if (!b || b.disabled) return;
+          v56SetResult(b.getAttribute('data-ires'));
+        });
+      }
+      ['res1', 'resD', 'res2'].forEach(function (id) { const el = document.getElementById(id); if (el) el.style.display = 'none'; });
+      const box = document.getElementById('v56IndivRes');
+      const wiNow = v56IndivWinner(data.result);
+      let htmlI = '';
+      v54cfg.members.forEach(function (mi) {
+        htmlI += '<button type="button" class="res-btn v56-ibtn' + (wiNow === mi ? ' v56-on' : '') + '" data-ires="I' + mi + '"' + ((locked || holeLocked) ? ' disabled' : '') + '>' + PLAYERS[mi] + ' 승</button>';
+      });
+      htmlI += '<button type="button" class="res-btn v56-ibtn' + (data.result === 'D' ? ' on-d' : '') + '" data-ires="D"' + ((locked || holeLocked) ? ' disabled' : '') + '>무승부</button>';
+      box.innerHTML = htmlI;
+    } else if (extraI) extraI.remove();
+    const r1 = document.getElementById('res1');
+    const rD = document.getElementById('resD');
+    const r2 = document.getElementById('res2');
+    if (r1 && r2 && rD) {
+      if (!indivOn) {
+        r1.className = 'res-btn' + (data.result === '1' ? ' on-1' : '');
+        rD.className = 'res-btn' + (data.result === 'D' ? ' on-d' : '');
+        r2.className = 'res-btn' + (data.result === '2' ? ' on-2' : '');
+      }
+      if (!indivOn) {
+        r1.style.display = ''; rD.style.display = ''; r2.style.display = '';
+        r1.disabled = locked || holeLocked;
+        rD.disabled = locked || holeLocked;
+        r2.disabled = locked || holeLocked;
+      }
+    }
+  }
 
   const grid = document.getElementById('playersGrid');
   grid.textContent = '';
@@ -6929,6 +7137,12 @@ function render() {
       au.textContent = '자동';
       nameBox.appendChild(au);
     }
+    if (v56IsIndivCfg(v54cfg) && v56IndivWinner(data.result) === idx) {
+      const wn = document.createElement('span');
+      wn.className = 'p-auto';
+      wn.textContent = '🏆 승';
+      nameBox.appendChild(wn);
+    }
     if (parCnt[idx] > 0) {
       const tot = document.createElement('div');
       tot.className = 'p-total';
@@ -6943,51 +7157,53 @@ function render() {
 
     const grp = document.createElement('div');
     grp.className = 'btn-group';
-    const picked = data.picks[idx];
-    const autoTeam = info.autoIdx === idx ? info.resolved[idx] : '';
+    if (!v56IsIndivCfg(v54cfg)) {
+      const picked = data.picks[idx];
+      const autoTeam = info.autoIdx === idx ? info.resolved[idx] : '';
 
-    [
-      { code: '1', label: '빨강', full: info.c1 >= info.needs['1'] },
-      { code: '2', label: '파랑', full: info.c2 >= info.needs['2'] },
-      { code: 'K', label: '깍두기', full: info.cK >= info.needs.K }
-    ].filter(opt => opt.code !== 'K' || info.needs.K > 0).forEach(opt => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'team-btn';
-      btn.textContent = opt.label;
-      if (picked === opt.code) btn.classList.add('sel-' + opt.code.toLowerCase());
-      else if (autoTeam === opt.code) btn.classList.add('auto-' + opt.code.toLowerCase());
-      else if (opt.full) btn.disabled = true;
-      if (locked || holeLocked) btn.disabled = true;
+      [
+        { code: '1', label: '빨강', full: info.c1 >= info.needs['1'] },
+        { code: '2', label: '파랑', full: info.c2 >= info.needs['2'] },
+        { code: 'K', label: '깍두기', full: info.cK >= info.needs.K }
+      ].filter(opt => opt.code !== 'K' || info.needs.K > 0).forEach(opt => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'team-btn';
+        btn.textContent = opt.label;
+        if (picked === opt.code) btn.classList.add('sel-' + opt.code.toLowerCase());
+        else if (autoTeam === opt.code) btn.classList.add('auto-' + opt.code.toLowerCase());
+        else if (opt.full) btn.disabled = true;
+        if (locked || holeLocked) btn.disabled = true;
 
-      btn.onclick = () => {
-        if (isLockedDate(getSettings().date)) return;
-        if (holeLockedNow(getSettings().date, h)) return;
-        clearAutoAdvance();
-        pushUndo();
-        const wasValid = resolveHole(getHole(h).picks).valid;
-        const cur = getHole(h);
-        cur.picks[idx] = cur.picks[idx] === opt.code ? '' : opt.code;
-        saveHole(h, cur);
-        markHoleHotIfComplete(h);
-        render();
-        const nowValid = resolveHole(cur.picks).valid;
-        if (!wasValid && nowValid && cur.result) {
-          scheduleAutoAdvance();
-        } else {
-          const autoPickRes = nowValid ? computeAutoResult(cur) : null;
-          if (autoPickRes && autoPickRes !== cur.result) {
-            cur.result = autoPickRes;
-            saveHole(h, cur);
-            markHoleHotIfComplete(h);
-            render();
-            setTimeout(() => { if (isSoundOn()) playResultVoice(autoPickRes); }, 350);
+        btn.onclick = () => {
+          if (isLockedDate(getSettings().date)) return;
+          if (holeLockedNow(getSettings().date, h)) return;
+          clearAutoAdvance();
+          pushUndo();
+          const wasValid = resolveHole(getHole(h).picks).valid;
+          const cur = getHole(h);
+          cur.picks[idx] = cur.picks[idx] === opt.code ? '' : opt.code;
+          saveHole(h, cur);
+          markHoleHotIfComplete(h);
+          render();
+          const nowValid = resolveHole(cur.picks).valid;
+          if (!wasValid && nowValid && cur.result) {
             scheduleAutoAdvance();
+          } else {
+            const autoPickRes = nowValid ? computeAutoResult(cur) : null;
+            if (autoPickRes && autoPickRes !== cur.result) {
+              cur.result = autoPickRes;
+              saveHole(h, cur);
+              markHoleHotIfComplete(h);
+              render();
+              setTimeout(() => { if (isSoundOn()) playResultVoice(autoPickRes); }, 350);
+              scheduleAutoAdvance();
+            }
           }
-        }
-      };
-      grp.appendChild(btn);
-    });
+        };
+        grp.appendChild(btn);
+      });
+    }
 
     const sel = document.createElement('select');
     sel.className = 'score-sel';
@@ -7117,19 +7333,16 @@ function rankArrayOf(money, wins, members) {
 /* ⑦ 📺 관전모드 순위 등락 (직전 완료 홀 대비 ▲▼–) */
 function computeStandingsUntil(dones, holeLimit, settings) {
   const money = [0, 0, 0, 0, 0], wins = [0, 0, 0, 0, 0];
+  const cfgS = v54CurrentCfg();
   let mult = 1;
   for (let hh = 1; hh <= holeLimit; hh++) {
     const hd = getHole(hh);
     const hi = resolveHole(hd.picks);
     if (!dones[hh]) { mult = 1; continue; }
     if (hd.result === 'D') { mult = settings.carry ? mult + 1 : 1; }
-    else if (hi.valid && (hd.result === '1' || hd.result === '2')) {
+    else if (v56HoleDecided(hd, hi, cfgS)) {
       const delta = settings.stake * mult;
-      for (let i = 0; i < 5; i++) {
-        const tm = hi.resolved[i];
-        if (tm === hd.result) wins[i] += 1;
-        else if (tm === '1' || tm === '2') money[i] += delta;
-      }
+      v56AddHoleTo(money, wins, cfgS, hi, hd.result, delta);
       mult = 1;
     } else { mult = 1; }
   }
@@ -7495,13 +7708,10 @@ function collectRoundStats() {
         }
       }
       if (hd.result === 'D') { pl++; mult = sh.carry ? mult + 1 : 1; }
-      else if (hi.valid && (hd.result === '1' || hd.result === '2')) {
+      else if (v56HoleDecided(hd, hi, v54cfg)) {
         pl++;
         const delta = (Number(sh.stake) || 2000) * mult;
-        for (let i = 0; i < 5; i++) {
-          if (hi.resolved[i] === hd.result) w[i]++;
-          else if (hi.resolved[i] === '1' || hi.resolved[i] === '2') m[i] += delta;
-        }
+        v56AddHoleTo(m, w, v54cfg, hi, hd.result, delta);
         mult = 1;
       } else {
         mult = 1;
@@ -7787,21 +7997,28 @@ function buildBackupCsvData() {
         for (let i = 0; i < 5; i++) { if (hi.resolved[i] === code) names.push(PLAYERS[i]); }
         return names.join('·');
       };
-      const decided = hi.valid && (rr === '1' || rr === '2');
+      const csvIndiv = v56IsIndivCfg(v54cfg);
+      const csvWi = v56IndivWinner(rr);
+      const decided = v56HoleDecided(hd, hi, v54cfg);
       let resLabel = '진행 중';
       let payTeam = '';
       let payAmt = '';
       if (rr === 'D') { resLabel = '무승부'; payTeam = '무승부'; }
+      else if (decided && csvIndiv) { resLabel = PLAYERS[csvWi] + ' 승'; payTeam = '나머지 3명'; payAmt = stake * hm; }
       else if (decided) { resLabel = rr === '1' ? '빨강 승' : '파랑 승'; payTeam = rr === '1' ? '파랑' : '빨강'; payAmt = stake * hm; }
       else if (rr === '1' || rr === '2') { resLabel = rr === '1' ? '빨강 승' : '파랑 승'; }
       const holePar = holeParOf(hd, hh);
-      const row = [d, sh.course || '', hh + 'H', holePar, hm + 'x', stake * hm, teamOf('1'), teamOf('2'), teamOf('K')];
+      const row = [d, sh.course || '', hh + 'H', holePar, hm + 'x', stake * hm, csvIndiv ? '개인전' : teamOf('1'), csvIndiv ? '' : teamOf('2'), csvIndiv ? '' : teamOf('K')];
       for (let i = 0; i < 5; i++) {
         const scv = (hd.scores && hd.scores[i]) || '';
         const strokeVal = (scv && (scv in SCORE_PAR_MAP)) ? (holePar + SCORE_PAR_MAP[scv]) : '';
         const role = hi.resolved[i];
         let out = '';
-        if (role === 'K') out = '깍두기';
+        if (csvIndiv) {
+          if (rr === 'D') out = '무승부';
+          else if (decided) out = i === csvWi ? '승' : '패';
+          else if (scv) out = '개인전';
+        } else if (role === 'K') out = '깍두기';
         else if (role === '1' || role === '2') {
           if (rr === 'D') out = '무승부';
           else if (decided) out = role === rr ? '승' : '패';
@@ -8109,7 +8326,11 @@ function searchCourseList(query, limit) {
     });
     out = starts.concat(contains).slice(0, limit);
   }
-  return out.map(function (c) { return { name: c, recent: !!recentKeys[courseSearchNorm(c)] }; });
+  return out.map(function (c) {
+    var pS = (typeof v56GetCoursePars === 'function') ? v56GetCoursePars(c) : null;
+    var cmbS = (typeof v56ComboHint === 'function') ? v56ComboHint(c) : '';
+    return { name: c, recent: !!recentKeys[courseSearchNorm(c)], par: pS ? v56CourseParSum(pS) : 0, combo: cmbS || '' };
+  });
 }
 function isCourseDropdownOpen() {
   var dd = document.getElementById("courseDropdown");
@@ -8164,6 +8385,15 @@ function updateCourseDropdown(query, focusActive) {
       } catch (e) {}
     });
   }
+  if (typeof v56LoadCoursePars === 'function' && typeof V56_COURSE_PARS_STATE !== 'undefined' && V56_COURSE_PARS_STATE === 0) {
+    v56LoadCoursePars(function () {
+      try {
+        var el2p = document.getElementById('courseInput');
+        var dd2p = document.getElementById('courseDropdown');
+        if (el2p && dd2p && !dd2p.hidden && document.activeElement === el2p) updateCourseDropdown(el2p.value, false);
+      } catch (e) {}
+    });
+  }
   var res = searchCourseList(q, 15);
   dd.textContent = "";
   courseDdItems = res;
@@ -8185,6 +8415,17 @@ function updateCourseDropdown(query, focusActive) {
       nm.className = "course-opt-name";
       nm.textContent = it.name;
       row.appendChild(nm);
+      if (it.par) {
+        var tgp = document.createElement("span");
+        tgp.className = "course-opt-tag v56-par-tag";
+        tgp.textContent = "Par " + it.par;
+        row.appendChild(tgp);
+      } else if (it.combo) {
+        var tgc = document.createElement("span");
+        tgc.className = "course-opt-tag v56-combo-tag";
+        tgc.textContent = it.combo;
+        row.appendChild(tgc);
+      }
       if (it.recent) {
         var tg = document.createElement("span");
         tg.className = "course-opt-tag";
@@ -8220,7 +8461,14 @@ function updateCourseDropdown(query, focusActive) {
     if (!sh) return;
     sh.course = nm;
     saveSheet(s.date, sh);
+    var v56r = null;
+    try { v56r = v56ApplyCoursePars(nm); } catch (e) {}
     render();
+    try {
+      if (v56r && v56r.found) v56Toast('⛳ Par 자동 매칭! 총 Par ' + v56r.total + (v56r.kept ? ' · 점수 입력된 ' + v56r.kept + '홀은 유지' : ''), 3400);
+      else if (v56r && v56r.combo) v56Toast('⛳ ' + nm + ' — ' + v56r.combo + ' 항목을 골라 주세요', 3400);
+      else if (nm) v56Toast('⛳ ' + nm + ' — Par 정보 없음 · 기존처럼 P3·P4·P5로 맞춰 주세요', 3000);
+    } catch (e) {}
   };
   var pick = function (name) {
     if (!name || el.disabled || el.readOnly) { hideCourseDropdown(); return; }
@@ -8375,28 +8623,44 @@ function computeRoundBoard(date) {
     }
     if (hd.result === 'D') {
       played++;
-      for (let i = 0; i < 5; i++) {
-        const role = hi.resolved[i];
-        if (role === 'K') luckStats[i].k++;
-        else if (role === '1' || role === '2') { luckStats[i].draws++; luckStats[i].teamHoles++; }
+      if (v56IsIndivCfg(v54cfg)) {
+        if (hi.valid) { for (let kI = 0; kI < v54cfg.members.length; kI++) { const iI = v54cfg.members[kI]; luckStats[iI].draws++; luckStats[iI].teamHoles++; } }
+      } else {
+        for (let i = 0; i < 5; i++) {
+          const role = hi.resolved[i];
+          if (role === 'K') luckStats[i].k++;
+          else if (role === '1' || role === '2') { luckStats[i].draws++; luckStats[i].teamHoles++; }
+        }
       }
       mult = carry ? mult + 1 : 1;
-    } else if (hi.valid && (hd.result === '1' || hd.result === '2')) {
+    } else if (v56HoleDecided(hd, hi, v54cfg)) {
       played++;
       const delta = stake * mult;
-      for (let i = 0; i < 5; i++) {
-        const role = hi.resolved[i];
-        if (role === hd.result) wins[i]++;
-        else if (role === '1' || role === '2') money[i] += delta;
-        if (role === 'K') luckStats[i].k++;
-        else if (role === '1' || role === '2') {
-          luckStats[i].teamHoles++;
-          if (role === hd.result) luckStats[i].wins++;
-          else luckStats[i].losses++;
-          if (mult >= 2) {
-            luckStats[i].bigTot++;
-            if (role === hd.result) luckStats[i].bigW++;
-            else luckStats[i].bigL++;
+      if (v56IsIndivCfg(v54cfg)) {
+        const wiB = v56IndivWinner(hd.result);
+        for (let kI2 = 0; kI2 < v54cfg.members.length; kI2++) {
+          const iI2 = v54cfg.members[kI2];
+          const stI = luckStats[iI2];
+          stI.teamHoles++;
+          if (iI2 === wiB) { wins[iI2]++; stI.wins++; }
+          else { money[iI2] += delta; stI.losses++; }
+          if (mult >= 2) { stI.bigTot++; if (iI2 === wiB) stI.bigW++; else stI.bigL++; }
+        }
+      } else {
+        for (let i = 0; i < 5; i++) {
+          const role = hi.resolved[i];
+          if (role === hd.result) wins[i]++;
+          else if (role === '1' || role === '2') money[i] += delta;
+          if (role === 'K') luckStats[i].k++;
+          else if (role === '1' || role === '2') {
+            luckStats[i].teamHoles++;
+            if (role === hd.result) luckStats[i].wins++;
+            else luckStats[i].losses++;
+            if (mult >= 2) {
+              luckStats[i].bigTot++;
+              if (role === hd.result) luckStats[i].bigW++;
+              else luckStats[i].bigL++;
+            }
           }
         }
       }
@@ -9014,7 +9278,7 @@ document.addEventListener('visibilitychange', function () {
   const sm = document.getElementById('settingsModal');
   const sc = document.getElementById('settingsCloseBtn');
   const close = () => { if (sm) sm.classList.remove('show'); };
-  if (sb) sb.onclick = () => { if (sm) sm.classList.add('show'); };
+  if (sb) sb.onclick = () => { if (sm) sm.classList.add('show'); try { v56SyncQuickToggle(); } catch (e) {} };
   if (sc) sc.onclick = close;
   if (sm) sm.onclick = (e) => { if (e.target.id === 'settingsModal') close(); };
   const tb = document.getElementById('themeBtn');
@@ -9922,7 +10186,7 @@ function isHoleCompleteData(data) {
   if (!data) return false;
   const inf = resolveHole(data.picks || []);
   const r = data.result;
-  return !!(inf.valid && (r === '1' || r === '2' || r === 'D'));
+  return !!(inf.valid && (r === '1' || r === '2' || r === 'D' || v56IndivWinner(r) >= 0));
 }
 function holeLockedNow(date, h, data) {
   if (isLockedDate(date)) return false;
@@ -9992,7 +10256,14 @@ function computeCareerLedger() {
           if (isOnionScoreName(scv)) per[i].onions++;
         }
       }
-      if (!hi.valid || (rr !== '1' && rr !== '2' && rr !== 'D')) continue;
+      if (!hi.valid) continue;
+      if (v56IsIndivCfg(v54cfg)) {
+        const wiL = v56IndivWinner(rr);
+        if (rr === 'D') { for (let i = 0; i < N; i++) if (v54cfg.members.indexOf(i) >= 0) dayDraw[i]++; }
+        else if (wiL >= 0) { for (let i = 0; i < N; i++) { if (v54cfg.members.indexOf(i) < 0) continue; if (i === wiL) dayWins[i]++; else dayLoss[i]++; } }
+        continue;
+      }
+      if (rr !== '1' && rr !== '2' && rr !== 'D') continue;
       for (let i = 0; i < N; i++) {
         const role = hi.resolved[i];
         if (role === 'K') dayK[i]++;
@@ -10487,6 +10758,15 @@ function openPlayerModal(idx, noSound) {
       if (sc) holeRows.push({ h: i, text: '진행 중' + scTag, amt: 0 });
       continue;
     }
+    const pmCfg = v54CfgOf(getSheet(s.date));
+    if (v56IsIndivCfg(pmCfg)) {
+      const pmWi = v56IndivWinner(d.result);
+      if (d.result === 'D') { todayDraw++; holeRows.push({ h: i, text: '무승부' + scTag, amt: 0 }); }
+      else if (pmWi === idx) { holeRows.push({ h: i, text: '개인전 승 🎉' + scTag, amt: 0 }); }
+      else if (pmWi >= 0) { todayLoss++; const feeI = s.stake * (mults[i] || 1); holeRows.push({ h: i, text: '개인전 패' + scTag, amt: feeI }); }
+      else { holeRows.push({ h: i, text: '진행 중' + scTag, amt: 0 }); }
+      continue;
+    }
     const role = resolveHole(d.picks).resolved[idx];
     const rName = role === '1' ? '빨강' : (role === '2' ? '파랑' : '깍두기');
     if (role === 'K') {
@@ -10518,13 +10798,10 @@ function openPlayerModal(idx, noSound) {
       const hd = sh.holes[hh] || { picks: ['', '', '', '', ''], result: '' };
       const hi = resolveHole(hd.picks, v54cfg.members, v54cfg.teamMode);
       if (hd.result === 'D') { pl++; mult = sh.carry ? mult + 1 : 1; }
-      else if (hi.valid && (hd.result === '1' || hd.result === '2')) {
+      else if (v56HoleDecided(hd, hi, v54cfg)) {
         pl++;
         const delta = (sh.stake || 2000) * mult;
-        for (let i = 0; i < 5; i++) {
-          if (hi.resolved[i] === hd.result) w[i]++;
-          else if (hi.resolved[i] === '1' || hi.resolved[i] === '2') m[i] += delta;
-        }
+        v56AddHoleTo(m, w, v54cfg, hi, hd.result, delta);
         mult = 1;
       }
     }
@@ -10847,6 +11124,7 @@ function renderTv() {
   /* ---- 왼쪽 패널: 현재 홀 라이브 보드 ---- */
   const data = getHole(h);
   const info = resolveHole(data.picks);
+  const tvIndiv = v56IsIndivCfg(tvCfg);
   const mult = mults[h] || 1;
   const curStake = settings.stake * mult;
   const isFire = curStake >= 4000;
@@ -10899,6 +11177,35 @@ function renderTv() {
       cards + '</div>';
   };
 
+  const tvWi = v56IndivWinner(res);
+  const indivStateOf = (idx) => {
+    if (res === 'D') return 'draw';
+    if (tvWi >= 0) return tvWi === idx ? 'win' : 'lose';
+    return 'idle';
+  };
+  const pcardHtmlIndiv = (idx) => {
+    const scI = (data.scores && data.scores[idx]) || '';
+    const pI = tvParOf(scI);
+    const toneI = scoreToneClass(scI);
+    const stI = indivStateOf(idx);
+    const stTxtI = pStateLabel(stI);
+    const stIcoI = stI === 'win' ? ico3('star') : (stI === 'draw' ? ico3('eq') : '');
+    const scHtmlI = scI
+      ? '<div class="tv-pscore' + (toneI ? ' tv-' + toneI : '') + '">' + shortScoreLabel(scI) + (pI !== null ? '<small>' + tvSigned(pI) + '</small>' : '') + '</div>'
+      : '<div class="tv-pscore tv-sc-empty">–</div>';
+    return '<div class="tv-pcard tstate-' + stI + '">' +
+      '<div class="tv-pcard-top"><span class="tv-pname">' + avatarHtml(idx, 'tv', tvMedalRanks) + PLAYERS[idx] + '</span><span class="tv-pstate">' + stIcoI + stTxtI + '</span></div>' +
+      scHtmlI + '</div>';
+  };
+  const indivBlock = () => {
+    const memI = tvCfg.members;
+    const chipIcoI = res === 'D' ? ico3('eq') : (tvWi >= 0 ? ico3('star') : '');
+    const chipTxtI = res === 'D' ? '무승부' : (tvWi >= 0 ? '승자 확정' : '스코어 입력 중');
+    return '<div class="tv-team tv-team-indiv tstate-' + (res === 'D' ? 'draw' : 'idle') + '">' +
+      '<div class="tv-team-head"><span class="tv-team-title">👥 1:1:1:1 개인전</span>' +
+      '<span class="tv-team-chip">' + chipIcoI + chipTxtI + '</span></div>' +
+      '<div class="tv-team-cards">' + memI.map(i => pcardHtmlIndiv(i)).join('') + '</div></div>';
+  };
   let resCls, resHtml;
   if (res === '1') { resCls = 'tv-res-1'; resHtml = ico3('team-1') + '<span>빨강 승!</span>'; }
   else if (res === '2') { resCls = 'tv-res-2'; resHtml = ico3('team-2') + '<span>파랑 승!</span>'; }
@@ -10907,6 +11214,9 @@ function renderTv() {
     let after = '';
     if (h < 18) { const nextM = settings.carry ? mult + 1 : 1; if (nextM > 1) after = ' 다음 홀 ' + nextM + '배 배판! ' + ico3('fire'); }
     resHtml = ico3('eq') + '<span>무승부!' + after + '</span>';
+  } else if (tvIndiv) {
+    if (tvWi >= 0) { resCls = 'tv-res-d'; resHtml = ico3('star') + '<span>' + PLAYERS[tvWi] + ' 승!</span>'; }
+    else { resCls = 'tv-res-wait'; resHtml = ico3('hourglass') + '<span>스코어 입력 중… (' + v56IndivScoredCnt(data, tvCfg) + '/' + tvCfg.members.length + '명)</span>'; }
   } else if (!info.valid) {
     resCls = 'tv-res-wait';
     resHtml = ico3('dice') + '<span>' + (picked === 0 ? '편 뽑는 중' : '편 뽑는 중… ' + picked + '/' + (info.needs['1'] + info.needs['2'] + info.needs.K - 1) + '명') + '</span>';
@@ -10925,9 +11235,9 @@ function renderTv() {
         '<div class="tv-stake' + (isFire ? ' tv-fire fire-glow' : '') + '"><div class="tv-stake-amt">' + (isFire ? ico3('fire') : ico3('coin')) + curStake.toLocaleString('ko-KR') + '원</div><div class="tv-stake-sub">' + stakeSub + '</div></div>' +
       '</div>' +
       '<div class="tv-result ' + resCls + '">' + resHtml + '</div>' +
-      teamBlock('1', '빨강팀') +
+      (tvIndiv ? indivBlock() : (teamBlock('1', '빨강팀') +
       teamBlock('2', '파랑팀') +
-      (info.needs.K > 0 ? teamBlock('K', '깍두기') : '');
+      (info.needs.K > 0 ? teamBlock('K', '깍두기') : '')));
   }
 
   /* ---- 오른쪽 패널: 오늘의 실시간 순위 ---- */
@@ -10973,8 +11283,20 @@ function renderTv() {
       const hm = mults[i] || 1;
       const done = !!dones[i];
       const rr = hd.result || '';
+      const wiTile = v56IndivWinner(rr);
       let cls = 'tv-hcell';
       let label = '–';
+      let teamsHtml = '';
+      let aria = '';
+      if (tvIndiv) {
+        let anyI = Array.isArray(hd.scores) && hd.scores.some(v => !!v);
+        if (wiTile >= 0) { cls += ' tv-h-i'; label = PLAYERS[wiTile] + '승'; }
+        else if (rr === 'D') { cls += ' tv-h-d'; label = '무승부'; }
+        else { cls += ' tv-h-pend'; label = anyI ? '진행' : '대기'; }
+        const tAll = tvCfg.members.map(pi => PLAYERS[pi]).join('');
+        teamsHtml = '<span class="tv-hindiv">' + (wiTile >= 0 ? '👤 ' : '') + tAll + '</span>';
+        aria = i + '홀 ' + label + ' · 개인전 ' + tvCfg.members.map(pi => PLAYERS[pi]).join(' ');
+      } else {
       if (done && rr === '1') { cls += ' tv-h-1'; label = '빨승'; }
       else if (done && rr === '2') { cls += ' tv-h-2'; label = '파승'; }
       else if (done && rr === 'D') { cls += ' tv-h-d'; label = '무승부'; }
@@ -10998,16 +11320,20 @@ function renderTv() {
       const n2 = t2.length ? t2.join('') : '–';
       const nk = tk.length ? tk.join('') : '–';
       if (i === h) { cls += ' tv-h-cur'; if (!isPreview) cls += ' tv-h-live'; }
-      const aria = i + '홀 ' + label + ' · 빨강팀 ' + (t1.length ? t1.join(' ') : '없음') + ' · 파랑팀 ' + (t2.length ? t2.join(' ') : '없음') + ' · 깍두기 ' + (tk.length ? tk.join(' ') : '없음');
+      aria = i + '홀 ' + label + ' · 빨강팀 ' + (t1.length ? t1.join(' ') : '없음') + ' · 파랑팀 ' + (t2.length ? t2.join(' ') : '없음') + ' · 깍두기 ' + (tk.length ? tk.join(' ') : '없음');
+      teamsHtml = '<span class="tv-hred">' + ico3('team-1', 'tv-hico') + n1 + '</span><span class="tv-hblue">' + ico3('team-2', 'tv-hico') + n2 + '</span>' + (hi.needs.K > 0 ? '<span class="tv-hkkak">' + ico3('kkak', 'tv-hico') + nk + '</span>' : '');
+      }
+      if (i === h) { cls += ' tv-h-cur'; if (!isPreview) cls += ' tv-h-live'; }
       cells += '<button type="button" class="' + cls + '" data-hole="' + i + '" aria-label="' + aria + '">' +
         '<span class="tv-htop"><span class="tv-hno">' + i + '<i>H</i></span><span class="tv-hres">' + label + '</span>' + (hm > 1 ? '<span class="tv-hmult">' + hm + 'x</span>' : '') + '</span>' +
-        '<span class="tv-hteams"><span class="tv-hred">' + ico3('team-1', 'tv-hico') + n1 + '</span><span class="tv-hblue">' + ico3('team-2', 'tv-hico') + n2 + '</span>' + (hi.needs.K > 0 ? '<span class="tv-hkkak">' + ico3('kkak', 'tv-hico') + nk + '</span>' : '') + '</span>' +
+        '<span class="tv-hteams">' + teamsHtml + '</span>' +
         '</button>';
     }
     holesEl.innerHTML =
-      '<div class="tv-gridhead"><div class="tv-side-title">' + ico3('flag') + '<span>18홀 팀·승패 현황 <span class="tv-side-sub">' + played + '/18홀</span></span></div>' +
+      '<div class="tv-gridhead"><div class="tv-side-title">' + ico3('flag') + '<span>' + (tvIndiv ? '18홀 개인전 홀별 현황' : '18홀 팀·승패 현황') + ' <span class="tv-side-sub">' + played + '/18홀</span></span></div>' +
         (isPreview ? '<button type="button" class="pill-btn tv-auto-btn" id="tvAutoBtn">↺ 라이브 홀 보기</button>' : '') +
-        '<div class="tv-legend"><span><i class="tv-lg tv-lg-1"></i>빨강 승</span><span><i class="tv-lg tv-lg-2"></i>파랑 승</span><span><i class="tv-lg tv-lg-d"></i>무승부</span><span><i class="tv-lg tv-lg-p"></i>미진행</span></div></div>' +
+        (tvIndiv
+          ? '<div class="tv-legend"><span><i class="tv-lg tv-lg-1"></i>홀 승자</span><span><i class="tv-lg tv-lg-d"></i>무승부</span><span><i class="tv-lg tv-lg-p"></i>미진행</span></div></div>'          : '<div class="tv-legend"><span><i class="tv-lg tv-lg-1"></i>빨강 승</span><span><i class="tv-lg tv-lg-2"></i>파랑 승</span><span><i class="tv-lg tv-lg-d"></i>무승부</span><span><i class="tv-lg tv-lg-p"></i>미진행</span></div></div>') +
       '<div class="tv-hgrid">' + cells + '</div>';
     const btns = holesEl.querySelectorAll('.tv-hcell');
     for (let c = 0; c < btns.length; c++) {
@@ -11099,6 +11425,16 @@ function v51CastComboCount() {
 }
 function v51CastResult(h, data, info, mult, stake) {
   const r1 = v51TeamMembers(info, '1'), b1 = v51TeamMembers(info, '2');
+  const cfgCR = v54CurrentCfg();
+  if (v56IsIndivCfg(cfgCR)) {
+    const wiCR = v56IndivWinner(data.result);
+    if (wiCR >= 0) {
+      const losersCR = cfgCR.members.filter(function (mi) { return mi !== wiCR; }).map(function (mi) { return PLAYERS[mi]; });
+      return v51Rand(V51_CAST.intro) + ' ' + h + '홀은 ' + PLAYERS[wiCR] + ' 승리! ' + v51NamesTxt(losersCR) + '은 각각 회비 ' + v51Money(stake * mult) + ' 납부! ' + v51Rand(V51_CAST.tailWin);
+    }
+    const nextMultCR = h < 18 ? (getSettings().carry ? mult + 1 : 1) : mult;
+    return v51Rand(V51_CAST.intro) + ' ' + h + '홀 공동 1위 무승부! ' + (h < 18 ? ('다음 ' + (h + 1) + '홀은 ' + nextMultCR + '배 배판, 판돈 ' + v51Money(stake * nextMultCR) + '! ') : '18홀까지 무승부! ') + v51Rand(V51_CAST.tailDraw);
+  }
   if (data.result === '1') {
     return v51Rand(V51_CAST.intro) + ' ' + h + '홀은 빨강 승리! ' + v51NamesTxt(r1) + ' 환호, ' + v51NamesTxt(b1) + '은 회비 ' + v51Money(stake * mult) + ' 납부! ' + v51Rand(V51_CAST.tailWin);
   }
@@ -11110,6 +11446,12 @@ function v51CastResult(h, data, info, mult, stake) {
 }
 function v51CastOpening(h, data, info, mult, stake) {
   const r1 = v51TeamMembers(info, '1'), b1 = v51TeamMembers(info, '2'), k1 = v51TeamMembers(info, 'K');
+  const cfgCO = v54CurrentCfg();
+  if (v56IsIndivCfg(cfgCO)) {
+    if (data.result === 'D' || v56IndivWinner(data.result) >= 0) return v51CastResult(h, data, info, mult, stake);
+    const multTxtI = mult > 1 ? (' · ' + mult + '배 배판') : '';
+    return v51Rand(V51_CAST.intro) + ' ' + h + '홀 1:1:1:1 개인전 시작! 판돈 ' + v51Money(stake * mult) + multTxtI + '. ' + v51NamesTxt(cfgCO.members.map(function (mi) { return PLAYERS[mi]; })) + ' 네 명 각자 승부! ' + v51Rand(V51_CAST.tailOpen);
+  }
   if (!info.valid) {
     const picked = info.c1 + info.c2 + info.cK;
     const tgt = (info.needs ? (info.needs['1'] + info.needs['2'] + info.needs.K - 1) : 4);
@@ -11330,7 +11672,8 @@ function v51TvUpdate(settings, money, wins, mults, dones, played, h, isPreview, 
     }
     if (!cDone && cInf.valid && !pInf.valid) castLines.push({ text: v51CastPick(hNo, cInf), cat: '' });
     if (cDone && (!pDone || ph.result !== ch.result || v51SnapHole(ph) !== v51SnapHole(ch))) {
-      let resCat = ch.result === 'D' ? 'draw' : (ch.result === '1' ? 'red' : (ch.result === '2' ? 'blue' : ''));
+      const wiU = v56IndivWinner(ch.result);
+      let resCat = ch.result === 'D' ? 'draw' : (ch.result === '1' ? 'red' : (ch.result === '2' ? 'blue' : (wiU >= 0 ? 'red' : '')));
       if (ch.result === 'D') {
         const nextM = hNo < 18 ? (settings.carry ? hm + 1 : 1) : 0;
         if (nextM >= 3) { resCat = 'jackpot'; news.push('🔥 배판 속보! ' + (hNo + 1) + '홀 판돈이 ' + nextM + '배(' + v51Money(stake * nextM) + ')으로 불어났습니다!'); }
@@ -11338,6 +11681,9 @@ function v51TvUpdate(settings, money, wins, mults, dones, played, h, isPreview, 
         resCat = 'jackpot';
         const winners = v51TeamMembers(cInf, ch.result === '1' ? '1' : '2');
         news.push('🔥 ' + hm + '배 배판! ' + hNo + '홀 ' + (ch.result === '1' ? '빨강' : '파랑') + '팀(' + v51NamesTxt(winners) + ') 승리 — ' + v51Money(stake * hm) + ' 회비!');
+      } else if (wiU >= 0 && hm >= 3) {
+        resCat = 'jackpot';
+        news.push('🔥 ' + hm + '배 배판! ' + hNo + '홀 ' + PLAYERS[wiU] + ' 개인전 승리 — 나머지 3명 각 ' + v51Money(stake * hm) + ' 회비!');
       }
       castLines.push({ text: v51CastResult(hNo, ch, cInf, hm, stake), cat: resCat });
     }
@@ -11687,7 +12033,7 @@ function renderV51Settings() {
     var locked = isLockedDate(s.date);
     var holeLocked = false;
     try { holeLocked = holeLockedNow(s.date, h); } catch (e) {}
-    var show = (typeof me === 'number') && viewMode === 'play' && !isTvMode() && !locked && !holeLocked;
+    var show = v56QuickOn() && (typeof me === 'number') && viewMode === 'play' && !isTvMode() && !locked && !holeLocked;
     card.hidden = !show;
     if (!show) return;
     var img = $('v54qMeImg');
@@ -11855,23 +12201,33 @@ function renderV51Settings() {
     }
     var members = v54NormMembers(cmMembers);
     var n = members.length;
-    var mode = n === 3 ? (cmMode === '2v1' ? '2v1' : '1v1k') : v54DefaultMode(n);
+    var mode;
+    if (n === 3) mode = (cmMode === '2v1') ? '2v1' : '1v1k';
+    else if (n === 4) mode = (cmMode === '1v1v1v1') ? '1v1v1v1' : '2v2';
+    else mode = v54DefaultMode(n);
     cmMode = mode;
     var ct = $('v54CmCountTxt');
     if (ct) ct.textContent = '오늘 ' + n + '인 · ' + v54ModeLabel(n, mode);
     var fmt = $('v54CmFmt');
-    if (fmt) fmt.classList.toggle('show', n === 3);
-    if (n === 3) {
-      var b1 = $('v54CmMode111'), b2 = $('v54CmMode21');
-      if (b1) b1.classList.toggle('on', mode === '1v1k');
-      if (b2) b2.classList.toggle('on', mode === '2v1');
+    if (fmt) {
+      fmt.classList.toggle('show', n === 3 || n === 4);
+      if (n === 3) {
+        fmt.innerHTML = '<button type="button" data-mode="1v1k" id="v54CmMode111">1:1:1 <small>빨1·파1·깍1</small></button>' +
+          '<button type="button" data-mode="2v1" id="v54CmMode21">2+1 <small>빨2 vs 파1</small></button>';
+      } else if (n === 4) {
+        fmt.innerHTML = '<button type="button" data-mode="2v2" id="v54CmMode22">2:2 팀전 <small>빨2 vs 파2</small></button>' +
+          '<button type="button" data-mode="1v1v1v1" id="v54CmModeIndiv">1:1:1:1 개인전 <small>4명 각자 승부</small></button>';
+      } else { fmt.innerHTML = ''; }
+      var ol = fmt.querySelectorAll('[data-mode]');
+      for (var qm = 0; qm < ol.length; qm++) ol[qm].classList.toggle('on', ol[qm].getAttribute('data-mode') === mode);
     }
     var hints = {
       '2v2k': '기존 5인 룰 — 빨강 2명 vs 파랑 2명 + 깍두기 1명(납부 없음).',
       '1v1': '1:1 — 진 사람 1명이 판돈을 냅니다. 무승부면 다음 홀 배판(이월)!',
       '1v1k': '1:1:1 — 빨강 1명 vs 파랑 1명 승부, 나머지 1명은 깍두기(납부 없음)예요.',
       '2v1': '2+1 — 2명 한 팀 vs 1명 승부. 지는 쪽이 판돈 납부(2명 팀은 각자)!',
-      '2v2': '2:2 — 깍두기 없이 빨강 2명 vs 파랑 2명 팀전!'
+      '2v2': '2:2 — 깍두기 없이 빨강 2명 vs 파랑 2명 팀전!',
+      '1v1v1v1': '1:1:1:1 개인전 — 팀 배정 없이 4명 각자 승부! 최저 타수 단독 1위가 그 홀 승리(승자 0원, 나머지 3명이 각 판돈 납부). 공동 1위는 무승부 → 다음 홀 배판!'
     };
     var hint = $('v54CmHint');
     if (hint) hint.textContent = hints[mode] || '';
@@ -11924,6 +12280,15 @@ function renderV51Settings() {
       });
       grid.insertBefore(m, $('v54IdentityBtn') ? $('v54IdentityBtn').nextSibling : grid.firstChild);
     }
+    if (!$('v56QuickToggle')) {
+      var qt = document.createElement('button');
+      qt.type = 'button';
+      qt.className = 'pill-btn settings-opt';
+      qt.id = 'v56QuickToggle';
+      qt.addEventListener('click', function () { v56ToggleQuick(); });
+      grid.appendChild(qt);
+    }
+    v56SyncQuickToggle();
   })();
 
   /* ---------- 🎙️ 말로 스코어 입력 ---------- */
@@ -12162,6 +12527,7 @@ function renderV51Settings() {
       ensureHoleHeadBits();
       updateHoleHeadBits(s, h, cfg);
       checkVibrate(s, h);
+      if (typeof v56SyncQuickToggle === 'function') v56SyncQuickToggle();
     } catch (e) {}
   }
   function v54AfterRenderCfg() { try { return v54CurrentCfg(); } catch (e) { return v54CfgFromObj({}); } }
@@ -13175,6 +13541,25 @@ html.v54[data-theme="clubhouse"][data-tv="1"] .tv-rrow.tv-first.v54-gold {
   html.v54[data-tv="0"] .sheet-tab .ico { width: 11px; height: 11px; margin-right: 1px; }
 }
 
+</style>
+<style id="v56-css">
+/* ===== v56: Par 자동 매칭 · 1초 입력 토글 · 4인 1:1:1:1 개인전 ===== */
+.result-btns.v56-indiv { display: block; }
+.result-btns.v56-indiv #v56IndivRes { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+.res-btn.v56-ibtn { flex: 1 1 calc(20% - 6px); min-width: 0; min-height: 40px; padding: 0 2px; font-size: 12px; font-weight: 800; }
+.res-btn.v56-on { background: linear-gradient(180deg, #FDE68A 0%, #F5C84B 100%); color: #5B3F07; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), 0 4px 10px -6px rgba(180, 130, 20, .55); }
+.course-opt-tag.v56-par-tag { background: rgba(22, 101, 52, .14); color: #166534; }
+.course-opt-tag.v56-combo-tag { background: rgba(180, 130, 20, .16); color: #8A5A12; }
+.course-opt-tag + .course-opt-tag { margin-left: 0; }
+.tag-iw { background: linear-gradient(180deg, #FBBF24 0%, #D97706 100%); color: #FFFFFF; box-shadow: 0 2px 6px -3px rgba(217, 119, 6, .6); }
+.tag-il { background: var(--fill); color: var(--quiet); }
+.tv-team-indiv .tv-team-title { color: #8A5A1C; }
+.tv-pcard.tstate-win .tv-pstate { background: linear-gradient(180deg, #FBBF24 0%, #D97706 100%); color: #FFFFFF; }
+.tv-hcell.tv-h-i { background: linear-gradient(160deg, #FFFBEB 0%, #FEF3C7 48%, #FDE68A 100%); color: #6B4A08; }
+.tv-hcell.tv-h-i .tv-hno { color: #6B4A08; }
+.tv-hcell.tv-h-i .tv-hres { background: linear-gradient(180deg, #FBBF24 0%, #D97706 100%); color: #FFFFFF; }
+.tv-hindiv { color: #8A5A1C; font-weight: 800; }
+.res-btn.v56-ibtn:disabled { opacity: .45; }
 </style>
 </body>
 </html>

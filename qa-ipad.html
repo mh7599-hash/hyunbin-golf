@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>현빈미연일 골프 · iPad 뷰포트 미리보기</title>
+<style>
+  html, body { margin: 0; background: #161a1f; }
+  body { display: flex; justify-content: center; align-items: flex-start; }
+  iframe { border: 0; border-radius: 18px; background: #FAF6EE; box-shadow: 0 10px 34px rgba(0,0,0,.55); display: block; }
+</style>
+</head>
+<body>
+<iframe id="frame" title="현빈미연일 골프 iPad 미리보기" allow="geolocation; microphone; camera"></iframe>
+<script>
+  // 사용법: qa-ipad.html?w=768&h=1024 (가로: ?w=1024&h=768) — iframe 안에서 앱이 그 뷰포트로 동작
+  var q = new URLSearchParams(location.search);
+  var w = parseInt(q.get('w') || '768', 10);
+  var h = parseInt(q.get('h') || '1024', 10);
+  var f = document.getElementById('frame');
+  f.style.width = w + 'px';
+  f.style.height = h + 'px';
+  f.src = './';
+</script>
+</body>
+</html>

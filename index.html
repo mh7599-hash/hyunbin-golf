@@ -5545,7 +5545,7 @@ function v56IndivAuto(data, cfg) {
       var i = cfg.members[k];
       var sc = (data && data.scores && data.scores[i]) || '';
       if (!sc || !(sc in SCORE_PAR_MAP)) return null;
-      var val = SCORE_PAR_MAP[sc];
+      var val = scoreParDelta(sc, data.par);
       if (best === null || val < best) { best = val; winners = [i]; }
       else if (val === best) winners.push(i);
     }
@@ -6143,27 +6143,35 @@ const SCORE_PAR_MAP = {
   '양파(+4)': 4,
   '양파(+5)': 5
 };
-/* ===== v58: Par(P3/P4/P5)별 스코어 선택지 · 양파 자동 매칭 ===== */
+/* ===== v59: Par별 스코어 선택지 · 홀인원/알바트로스/이글 Par 연동 ===== */
 const V58_NORMAL = ['홀인원', '알바트로스', '이글', '버디', '파', '보기', '더블보기', '트리플보기', '쿼드러플보기'];
 const V58_MAX = { 3: '더블보기', 4: '트리플보기', 5: '쿼드러플보기' };
-const V58_DELTA = { '홀인원': -2, '알바트로스': -3, '이글': -2, '버디': -1, '파': 0, '보기': 1, '더블보기': 2, '트리플보기': 3, '쿼드러플보기': 4 };
+const V58_SKIP = { 3: ['알바트로스', '이글'], 4: ['알바트로스'], 5: [] };
+const V58_DELTA = { '알바트로스': -3, '이글': -2, '버디': -1, '파': 0, '보기': 1, '더블보기': 2, '트리플보기': 3, '쿼드러플보기': 4 };
 function v58ParOf(p) { p = Number(p); return (p === 3 || p === 4 || p === 5) ? p : 4; }
 function v58IsOnion(sc) { return sc === '양파(+3)' || sc === '양파(+4)' || sc === '양파(+5)'; }
 function v58OnionOf(par) { return '양파(+' + v58ParOf(par) + ')'; }
-function v58DeltaOf(sc) {
+function v59DeltaOf(sc, par) {
+  if (sc === '홀인원') return 1 - v58ParOf(par);
   if (v58IsOnion(sc)) return Number(sc.charAt(4)) || 0;
   return (sc in V58_DELTA) ? V58_DELTA[sc] : null;
 }
-function v58Label(sc) {
-  const d = v58DeltaOf(sc);
+function v58Label(sc, par) {
+  const d = v59DeltaOf(sc, par);
   if (d === null) return sc;
   return sc.replace(/\(\+\d\)$/, '').trim() + ' (' + (d > 0 ? '+' + d : String(d)) + ')';
 }
 function v58ScoresFor(par) {
   par = v58ParOf(par);
-  const out = V58_NORMAL.slice(0, V58_NORMAL.indexOf(V58_MAX[par]) + 1);
+  const skip = V58_SKIP[par];
+  const out = V58_NORMAL.slice(0, V58_NORMAL.indexOf(V58_MAX[par]) + 1).filter(function (sc) { return skip.indexOf(sc) < 0; });
   out.push(v58OnionOf(par));
   return out;
+}
+function scoreParDelta(sc, par) {
+  if (!sc || !(sc in SCORE_PAR_MAP)) return null;
+  if (sc === '홀인원') { const p = Number(par); return (p === 3 || p === 4 || p === 5) ? 1 - p : -2; }
+  return SCORE_PAR_MAP[sc];
 }
 
 function fmtParDelta(delta, cnt) {
@@ -6283,7 +6291,7 @@ function computeAutoResult(data, members, teamMode) {
       if (team !== '1' && team !== '2') continue;
       const sc = (data.scores && data.scores[i]) || '';
       if (!sc || !(sc in SCORE_PAR_MAP)) return null;
-      sums[team] += SCORE_PAR_MAP[sc];
+      sums[team] += scoreParDelta(sc, data.par);
       counts[team]++;
     }
     if (counts['1'] !== cfg.needs['1'] || counts['2'] !== cfg.needs['2']) return null;
@@ -6445,7 +6453,7 @@ function render() {
     for (let pi = 0; pi < 5; pi++) {
       const scv = (hd.scores && hd.scores[pi]) || '';
       if (scv && (scv in SCORE_PAR_MAP)) {
-        parDelta[pi] += SCORE_PAR_MAP[scv];
+        parDelta[pi] += scoreParDelta(scv, hd.par);
         parCnt[pi]++;
         parBase[pi] += hd.par;
       }
@@ -7766,7 +7774,7 @@ function collectRoundStats() {
       if (Array.isArray(hd.scores)) {
         for (let i = 0; i < 5; i++) {
           const scv = hd.scores[i];
-          if (scv && (scv in SCORE_PAR_MAP)) { ps[i] += SCORE_PAR_MAP[scv]; pc[i]++; pb[i] += hp; }
+          if (scv && (scv in SCORE_PAR_MAP)) { ps[i] += scoreParDelta(scv, hp); pc[i]++; pb[i] += hp; }
         }
       }
       if (hd.result === 'D') { pl++; mult = sh.carry ? mult + 1 : 1; }
@@ -8073,7 +8081,7 @@ function buildBackupCsvData() {
       const row = [d, sh.course || '', hh + 'H', holePar, hm + 'x', stake * hm, csvIndiv ? '개인전' : teamOf('1'), csvIndiv ? '' : teamOf('2'), csvIndiv ? '' : teamOf('K')];
       for (let i = 0; i < 5; i++) {
         const scv = (hd.scores && hd.scores[i]) || '';
-        const strokeVal = (scv && (scv in SCORE_PAR_MAP)) ? (holePar + SCORE_PAR_MAP[scv]) : '';
+        const strokeVal = (scv && (scv in SCORE_PAR_MAP)) ? (holePar + scoreParDelta(scv, holePar)) : '';
         const role = hi.resolved[i];
         let out = '';
         if (csvIndiv) {
@@ -8676,7 +8684,7 @@ function computeRoundBoard(date) {
       for (let i = 0; i < 5; i++) {
         const scv = hd.scores[i] || '';
         if (scv && (scv in SCORE_PAR_MAP)) {
-          const dv = SCORE_PAR_MAP[scv];
+          const dv = scoreParDelta(scv, hp);
           parDelta[i] += dv; parCnt[i]++; parBase[i] += hp;
           if (dv < 0) luckStats[i].birdies++;
           if (isOnionScoreName(scv)) luckStats[i].onions++;
@@ -8786,7 +8794,7 @@ function computeGuinnessBook() {
       for (let i = 0; i < N; i++) {
         const scv = hd.scores[i] || '';
         if (!scv || !(scv in SCORE_PAR_MAP)) continue;
-        if (SCORE_PAR_MAP[scv] < 0) birdies[i]++;
+        if (scoreParDelta(scv, holeParOf(hd, hh)) < 0) birdies[i]++;
         if (isOnionScoreName(scv)) onions[i]++;
       }
     }
@@ -9398,7 +9406,7 @@ function buildSettleText() {
       if (!inMem(pi)) continue;
       const scv = (hd.scores && hd.scores[pi]) || '';
       if (scv && (scv in SCORE_PAR_MAP)) {
-        parDelta[pi] += SCORE_PAR_MAP[scv];
+        parDelta[pi] += scoreParDelta(scv, hd.par);
         parCnt[pi]++;
       }
     }
@@ -10841,7 +10849,7 @@ function openPlayerModal(idx, noSound) {
     const d = getHole(i);
     const sc = (d.scores && d.scores[idx]) || '';
     if (sc && (sc in SCORE_PAR_MAP)) {
-      pParDelta += SCORE_PAR_MAP[sc];
+      pParDelta += scoreParDelta(sc, d.par);
       pScCnt++;
       pParBase += d.par;
     }
@@ -11144,7 +11152,7 @@ function setTvMode(on) {
 }
 function toggleTvMode() { setTvMode(!isTvMode()); }
 function tvSigned(n) { return n > 0 ? '+' + n : String(n); }
-function tvParOf(sc) { return (sc && (sc in SCORE_PAR_MAP)) ? SCORE_PAR_MAP[sc] : null; }
+function tvParOf(sc, par) { return scoreParDelta(sc, par); }
 function tvFindLiveHole(dones) {
   for (let i = 1; i <= 18; i++) { if (!dones[i]) return i; }
   for (let i = 18; i >= 1; i--) { if (dones[i]) return i; }
@@ -11203,7 +11211,7 @@ function renderTv() {
     tvRoundPar += hd.par;
     for (let pi = 0; pi < 5; pi++) {
       const scv = (hd.scores && hd.scores[pi]) || '';
-      if (scv && (scv in SCORE_PAR_MAP)) { parDelta[pi] += SCORE_PAR_MAP[scv]; parCnt[pi]++; parBase[pi] += hd.par; }
+      if (scv && (scv in SCORE_PAR_MAP)) { parDelta[pi] += scoreParDelta(scv, hd.par); parCnt[pi]++; parBase[pi] += hd.par; }
     }
   }
   const tvParChipEl = document.getElementById('tvParChip');
@@ -11233,7 +11241,7 @@ function renderTv() {
 
   const pcardHtml = (idx, team) => {
     const sc = (data.scores && data.scores[idx]) || '';
-    const p = tvParOf(sc);
+    const p = tvParOf(sc, data.par);
     const tone = scoreToneClass(sc);
     const st = team === 'K' ? 'kkak' : stateOf(team);
     const stTxt = team === 'K' ? '깍두기' : pStateLabel(st);
@@ -11250,7 +11258,7 @@ function renderTv() {
     const members = [];
     for (let i = 0; i < 5; i++) { if (info.resolved[i] === team) members.push(i); }
     let sum = 0, cnt = 0;
-    members.forEach(i => { const p = tvParOf((data.scores && data.scores[i]) || ''); if (p !== null) { sum += p; cnt++; } });
+    members.forEach(i => { const p = tvParOf((data.scores && data.scores[i]) || '', data.par); if (p !== null) { sum += p; cnt++; } });
     let sumTxt = '';
     if (team !== 'K' && cnt > 0) sumTxt = '합계 ' + (sum + cnt * data.par) + '타 (' + tvSigned(sum) + (cnt < info.needs[team] ? ' · ' + cnt + '/' + info.needs[team] : '') + ')';
     const st = team === 'K' ? 'kkak' : stateOf(team);
@@ -11277,7 +11285,7 @@ function renderTv() {
   };
   const pcardHtmlIndiv = (idx) => {
     const scI = (data.scores && data.scores[idx]) || '';
-    const pI = tvParOf(scI);
+    const pI = tvParOf(scI, data.par);
     const toneI = scoreToneClass(scI);
     const stI = indivStateOf(idx);
     const stTxtI = pStateLabel(stI);
@@ -13994,14 +14002,14 @@ html.v57[data-tv="0"] #topCard{min-height:142px}html.v57[data-tv="0"] #topCard>.
       b.type = 'button';
       b.className = 'v58-opt ' + (tn === 'sc-good' ? 'v58-good' : (tn === 'sc-par' ? 'v58-par' : (v58IsOnion(v) ? 'v58-onion' : 'v58-over'))) + (v === cur ? ' on' : '');
       b.setAttribute('data-v', v);
-      b.textContent = v58Label(v);
+      b.textContent = v58Label(v, par);
       b.onclick = function () { apply(sel, v); };
       box.appendChild(b);
     });
     var isOld = !!(cur && HOLE_SCORES.indexOf(cur) >= 0 && list.indexOf(cur) < 0);
     if (oldBox) {
       oldBox.hidden = !isOld;
-      oldBox.textContent = isOld ? ('이 홀에 이미 입력된 점수: ' + v58Label(cur) + ' — Par ' + par + ' 기준 밖이라 그대로 유지 중이에요. 바꾸려면 위에서 새로 골라 주세요.') : '';
+      oldBox.textContent = isOld ? ('이 홀에 이미 입력된 점수: ' + v58Label(cur, par) + ' — Par ' + par + ' 기준 밖이라 그대로 유지 중이에요. 바꾸려면 위에서 새로 골라 주세요.') : '';
     }
     curSel = sel;
     ov.classList.add('show');

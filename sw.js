@@ -1,9 +1,9 @@
-/* 현빈미연일 골프 — GitHub Pages PWA 서비스 워커 v7 (v59: Cache-First · 홀인원/알바트로스/이글 Par별 선택지·타수 연동)
+/* 현빈미연일 골프 — GitHub Pages PWA 서비스 워커 v8 (v60: Cache-First · A안 라이트 정돈형 UI)
    - 앱 셸(index.html)·매니페스트·아이콘·assets/(이미지·음성·courses.json) 모두 Cache-First + 백그라운드 갱신
    - 첫 방문: 네트워크에서 받아 캐시에 저장 / 재방문: 캐시 즉시 응답 후 조용히 최신본으로 갱신(Stale-While-Revalidate)
    - Range 요청(오디오 스트리밍)은 부분 응답(206)이 캐시를 오염시키지 않도록 그대로 통과
    - Apps Script API(script.google.com / googleusercontent.com)와 모든 POST는 절대 캐시하지 않음 (항상 네트워크) */
-const CACHE = 'hyunbin-golf-pwa-v7';
+const CACHE = 'hyunbin-golf-pwa-v8';
 const SHELL = [
   './', './index.html', './manifest.json', './icon-192.png', './icon-512.png',
   './assets/courses.json',

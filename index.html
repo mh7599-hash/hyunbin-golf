@@ -4570,6 +4570,7 @@ try { var _v46pt = document.documentElement.getAttribute('data-theme'); document
 try { document.documentElement.setAttribute('data-tv', localStorage.getItem('golf_tv_mode') === '1' ? '1' : '0'); } catch (e) { document.documentElement.setAttribute('data-tv', '0'); }
 try { document.documentElement.setAttribute('data-tv-big', localStorage.getItem('golf_tv_bigfont') === '1' ? '1' : '0'); } catch (e) { document.documentElement.setAttribute('data-tv-big', '0'); }
 try { var v43hh = new Date().getHours(); document.documentElement.setAttribute('data-daypart', (v43hh >= 6 && v43hh < 18) ? 'day' : 'night'); } catch (e) { document.documentElement.setAttribute('data-daypart', 'day'); }
+try { document.documentElement.classList.add('v57'); document.documentElement.classList.add('v57c'); } catch (e) {}
 </script>
 </head>
 <body>
@@ -4648,6 +4649,7 @@ try { var v43hh = new Date().getHours(); document.documentElement.setAttribute('
       <button class="pill-btn" id="summaryBtn" type="button">📊 결과표</button>
       <button class="pill-btn" id="tvToggleBtn" type="button" aria-pressed="false">📺 관전모드</button>
       <button class="pill-btn settings-gear" id="settingsBtn" type="button" aria-label="설정">⚙️ 설정</button>
+      <button class="pill-btn v57-wake-top active" id="v57WakeTopBtn" type="button" aria-pressed="true" aria-label="화면 꺼짐 방지" title="화면 꺼짐 방지 (Wake Lock)"><svg class="ico3" aria-hidden="true"><use href="#i3-battery"></use></svg><span>ON</span></button>
     </div>
     <div class="settings-bar core-bar">
       <div class="date-pill-wrap">
@@ -4702,9 +4704,6 @@ try { var v43hh = new Date().getHours(); document.documentElement.setAttribute('
       <button class="res-btn" id="res2" type="button">파랑 승</button>
     </div>
 
-    <div class="footer-actions play-footer">
-      <button class="save-btn" id="saveRoundBtn" type="button">이 날 기록 저장</button>
-    </div>
   </div>
 
   <div class="card" id="extraActionsCard" style="display:none;">
@@ -4866,6 +4865,29 @@ try { var v43hh = new Date().getHours(); document.documentElement.setAttribute('
         <button class="pill-btn settings-opt" id="avatarBtn" type="button">🎭 아바타</button>
         <button class="pill-btn settings-opt" id="viewBtn" type="button">📅 누적 기록</button>
       </div>
+      <div class="v57-set-block" id="v57CasterBlock" aria-label="캐스터 톤">
+        <div class="v57-set-title"><span>🎙️ 캐스터 톤</span><span class="v57-set-sub">관전·해설 멘트 말투</span></div>
+        <div class="v57-tone-row" role="radiogroup" aria-label="캐스터 말투 선택">
+          <button type="button" class="v57-tone-opt" data-tone="std" role="radio" aria-checked="false"><b>📻 표준 중계</b><small>차분한 정석</small></button>
+          <button type="button" class="v57-tone-opt" data-tone="dialect" role="radio" aria-checked="false"><b>🗣️ 구수한 사투리</b><small>경상·충청 사투리</small></button>
+          <button type="button" class="v57-tone-opt" data-tone="mc" role="radio" aria-checked="false"><b>🎪 예능 MC</b><small>하이텐션 진행</small></button>
+        </div>
+        <div class="v57-tone-preview" id="v57TonePreview" aria-live="polite">
+          <div class="v57-tone-line" data-tone="std"><span class="v57-tone-tag">📻 표준</span><span class="v57-tone-quote">“미 선수, 버디! 오늘 1위 미 8,000원!”</span></div>
+          <div class="v57-tone-line" data-tone="dialect"><span class="v57-tone-tag">🗣️ 사투리</span><span class="v57-tone-quote">“아이구~ 미가 버디 띄부렀네! 1등이라꼬!”</span></div>
+          <div class="v57-tone-line" data-tone="mc"><span class="v57-tone-tag">🎪 예능MC</span><span class="v57-tone-quote">“와아—! 미님 버디! 오늘의 주인공~!”</span></div>
+        </div>
+      </div>
+      <div class="v57-set-block v57-wake-block" id="v57WakeBlock" aria-label="화면 꺼짐 방지">
+        <div class="v57-wake-row">
+          <div class="v57-wake-info">
+            <div class="v57-set-title"><span>🔆 화면 꺼짐 방지</span><span class="v57-wake-state" id="v57WakeState">ON</span></div>
+            <div class="v57-wake-desc">관전·기록 중 화면이 저절로 꺼지지 않아요</div>
+          </div>
+          <button type="button" class="v57-switch on" id="v57WakeSwitch" role="switch" aria-checked="true" aria-label="화면 꺼짐 방지"><span class="v57-switch-knob"></span></button>
+        </div>
+        <div class="v57-wake-badge" id="v57WakeBadge"><i></i>navigator.wakeLock 지원됨 · 화면 켜짐 유지 중</div>
+      </div>
       <div class="v51-set-block" aria-label="효과음 테마와 볼륨">
         <div class="v51-set-title">🎵 효과음 테마 · 볼륨</div>
         <div class="v51-sfx-theme-row" id="sfxThemeRow">
@@ -4974,9 +4996,14 @@ try { var v43hh = new Date().getHours(); document.documentElement.setAttribute('
       <span class="tv-chip tv-course-chip" id="tvCourseChip" hidden></span>
     </div>
     <div class="tv-bar-btns">
+      <div class="v57-tone-seg" id="v57ToneSeg" role="radiogroup" aria-label="캐스터 말투">
+        <button type="button" class="v57-tone-chip" data-tone="std" role="radio" aria-checked="false" title="📻 표준 중계">📻 표준</button>
+        <button type="button" class="v57-tone-chip" data-tone="dialect" role="radio" aria-checked="false" title="🗣️ 구수한 사투리">🗣️ 사투리</button>
+        <button type="button" class="v57-tone-chip" data-tone="mc" role="radio" aria-checked="false" title="🎪 예능 MC">🎪 예능 MC</button>
+      </div>
       <button class="pill-btn tv-cast-btn" id="tvCastVoiceBtn" type="button" aria-pressed="true">🎙️ 해설 음성 ON</button>
       <button class="pill-btn tv-font-btn" id="tvFontBtn" type="button" aria-pressed="false">A+ 글씨 크게</button>
-      <button class="pill-btn tv-wake-btn" id="tvWakeBtn" type="button" aria-pressed="true"><svg class="ico3" aria-hidden="true"><use href="#i3-battery"></use></svg>화면 켜짐 유지 ON</button>
+      <button class="pill-btn tv-wake-btn" id="tvWakeBtn" type="button" aria-pressed="true"><svg class="ico3" aria-hidden="true"><use href="#i3-battery"></use></svg>화면 꺼짐 방지 ON</button>
       <button class="pill-btn tv-exit-btn" id="tvExitBtn" type="button"><svg class="ico3" aria-hidden="true"><use href="#i3-pencil"></use></svg>입력 모드로</button>
     </div>
     <div class="tv-wake-note" id="tvWakeNote" aria-live="polite"></div>
@@ -5048,7 +5075,7 @@ var store = (function () {
     delete mem[k];
   }
   function isSharedKey(k) {
-    return k === 'sheets_dates' || k === 'history' || k === 'avatars' || /^sheet_\d{4}-\d{2}-\d{2}$/.test(k);
+    return k === 'sheets_dates' || k === 'history' || k === 'avatars' || k === 'golf_cast_tone' || /^sheet_\d{4}-\d{2}-\d{2}$/.test(k);
   }
   return {
     getItem: readRaw,
@@ -5210,6 +5237,10 @@ function computeOpsForKeys(keys) {
       var av = store.getItem('avatars');
       var ao = (serverData['avatars'] !== undefined) ? serverData['avatars'] : null;
       if ((av || null) !== ao) ops.push({ k: 'avatars', v: av });
+    } else if (k === 'golf_cast_tone') {
+      var ct = store.getItem('golf_cast_tone');
+      var co = (serverData['golf_cast_tone'] !== undefined) ? serverData['golf_cast_tone'] : null;
+      if ((ct || null) !== co) ops.push({ k: 'golf_cast_tone', v: ct });
     } else if (/^sheet_\d{4}-\d{2}-\d{2}$/.test(k)) {
       var dops = opsForDate(k.slice(6));
       for (var j = 0; j < dops.length; j++) ops.push(dops[j]);
@@ -5295,6 +5326,7 @@ function applyRemote(data) {
     store.rawSet('sheets_dates', data['sd'] !== undefined ? data['sd'] : null);
     store.rawSet('history', data['hist'] !== undefined ? data['hist'] : null);
     store.rawSet('avatars', data['avatars'] !== undefined ? data['avatars'] : null);
+    store.rawSet('golf_cast_tone', data['golf_cast_tone'] !== undefined ? data['golf_cast_tone'] : null);
     var dates = {};
     var sdArr = parseJsonSafe(data['sd'], []);
     if (Array.isArray(sdArr)) { for (var i = 0; i < sdArr.length; i++) dates[sdArr[i]] = true; }
@@ -9213,15 +9245,41 @@ function updateWakeBtn() {
   if (btn) {
     btn.classList.toggle('active', pref);
     btn.setAttribute('aria-pressed', pref ? 'true' : 'false');
-    btn.innerHTML = '<svg class=\"ico3\" aria-hidden=\"true\"><use href=\"#i3-battery\"></use></svg>' + (pref ? '화면 켜짐 유지 ON' : '화면 꺼짐 방지 OFF');
-    btn.title = sup ? (pref ? '관전모드 동안 화면이 저절로 꺼지지 않아요' : '화면 꺼짐 방지가 꺼져 있어요') : '이 브라우저는 화면 꺼짐 방지(Wake Lock)를 지원하지 않아요';
+    btn.innerHTML = '<svg class=\"ico3\" aria-hidden=\"true\"><use href=\"#i3-battery\"></use></svg>' + (pref ? '화면 꺼짐 방지 ON' : '화면 꺼짐 방지 OFF');
+    btn.title = sup ? (pref ? '화면이 저절로 꺼지지 않아요' : '화면 꺼짐 방지가 꺼져 있어요') : '이 브라우저는 화면 꺼짐 방지(Wake Lock)를 지원하지 않아요';
   }
   if (note) {
     if (!sup && pref) note.textContent = '이 기기는 화면 꺼짐 방지를 지원하지 않아요 · 기기 설정에서 자동 잠금을 꺼 주세요';
-    else if (wakeFailNote && pref && isTvMode()) note.textContent = '화면 꺼짐 방지 요청이 차단됐어요 · 기기 설정에서 자동 잠금을 꺼 주세요';
+    else if (wakeFailNote && pref) note.textContent = '화면 꺼짐 방지 요청이 차단됐어요 · 기기 설정에서 자동 잠금을 꺼 주세요';
     else note.textContent = '';
   }
+  /* v57: 플레이 화면 상단 토글 · 설정 스위치 · 상태 배지 */
+  const topBtn = document.getElementById('v57WakeTopBtn');
+  if (topBtn) {
+    topBtn.classList.toggle('active', pref);
+    topBtn.setAttribute('aria-pressed', pref ? 'true' : 'false');
+    const sp = topBtn.querySelector('span');
+    if (sp) sp.textContent = pref ? 'ON' : 'OFF';
+  }
+  const sw = document.getElementById('v57WakeSwitch');
+  if (sw) {
+    sw.classList.toggle('on', pref);
+    sw.setAttribute('aria-checked', pref ? 'true' : 'false');
+  }
+  const st = document.getElementById('v57WakeState');
+  if (st) { st.textContent = pref ? 'ON' : 'OFF'; st.classList.toggle('off', !pref); }
+  const badge = document.getElementById('v57WakeBadge');
+  if (badge) {
+    badge.classList.toggle('off', !pref);
+    badge.classList.toggle('warn', pref && !sup);
+    let msg;
+    if (!sup) msg = pref ? '이 브라우저는 wakeLock 미지원 · 기기 자동 잠금을 꺼 주세요' : '이 브라우저는 wakeLock 미지원';
+    else if (!pref) msg = 'navigator.wakeLock 지원됨 · 화면 꺼짐 방지 꺼짐';
+    else msg = 'navigator.wakeLock 지원됨 · 화면 켜짐 유지 중';
+    badge.innerHTML = '<i></i>' + msg;
+  }
 }
+
 function requestWakeLock() {
   if (!isWakeSupported()) { updateWakeBtn(); return; }
   if (wakeLockSentinel && !wakeLockSentinel.released) return;
@@ -9253,7 +9311,7 @@ function releaseWakeLock() {
   try { if (wakeLockSentinel) { wakeLockSentinel.release(); wakeLockSentinel = null; } } catch (e) {}
 }
 function syncWakeLock() {
-  if (isTvMode() && getWakePref()) requestWakeLock();
+  if (getWakePref()) requestWakeLock();
   else releaseWakeLock();
   updateWakeBtn();
 }
@@ -9265,11 +9323,15 @@ function toggleWakePref() {
   try { playSfx('tick'); } catch (e) {}
 }
 document.addEventListener('visibilitychange', function () {
-  if (document.visibilityState === 'visible' && isTvMode() && getWakePref()) requestWakeLock();
+  if (document.visibilityState === 'visible' && getWakePref()) requestWakeLock();
 });
 (function initWakeUi() {
   const btn = document.getElementById('tvWakeBtn');
   if (btn) btn.onclick = toggleWakePref;
+  const tb = document.getElementById('v57WakeTopBtn');
+  if (tb) tb.onclick = toggleWakePref;
+  const sw = document.getElementById('v57WakeSwitch');
+  if (sw) sw.onclick = toggleWakePref;
   try { updateWakeBtn(); } catch (e) {}
 })();
 
@@ -9812,7 +9874,7 @@ function saveCurrentRound() {
   viewMode = 'history';
   render();
 }
-document.getElementById('saveRoundBtn').onclick = saveCurrentRound;
+(function () { var b = document.getElementById('saveRoundBtn'); if (b) b.onclick = saveCurrentRound; })();
 document.getElementById('saveFromSumBtn').onclick = saveCurrentRound;
 document.getElementById('copySumBtn').onclick = () => {
   const box = document.getElementById('shareTextBox');
@@ -11391,6 +11453,29 @@ const V51_CAST_MP3 = {
   lead: ['assets/audio/cast_22.mp3', 'assets/audio/cast_23.mp3', 'assets/audio/cast_24.mp3'],
   finish18: ['assets/audio/cast_finish_01.mp3', 'assets/audio/cast_finish_02.mp3', 'assets/audio/cast_finish_03.mp3']
 };
+const V57_CAST_MP3_BY_TONE = {
+  dialect: {
+    red: ['assets/audio/cast_dialect_red.mp3'],
+    blue: ['assets/audio/cast_dialect_blue.mp3'],
+    draw: ['assets/audio/cast_dialect_draw.mp3'],
+    jackpot: ['assets/audio/cast_dialect_jackpot.mp3'],
+    birdie: ['assets/audio/cast_dialect_birdie.mp3'],
+    onion: ['assets/audio/cast_dialect_onion.mp3'],
+    lead: ['assets/audio/cast_dialect_lead.mp3'],
+    finish18: ['assets/audio/cast_dialect_finish18.mp3']
+  },
+  mc: {
+    red: ['assets/audio/cast_mc_red.mp3'],
+    blue: ['assets/audio/cast_mc_blue.mp3'],
+    draw: ['assets/audio/cast_mc_draw.mp3'],
+    jackpot: ['assets/audio/cast_mc_jackpot.mp3'],
+    birdie: ['assets/audio/cast_mc_birdie.mp3'],
+    onion: ['assets/audio/cast_mc_onion.mp3'],
+    lead: ['assets/audio/cast_mc_lead.mp3'],
+    finish18: ['assets/audio/cast_mc_finish18.mp3']
+  }
+};
+
 let v51CastAudio = null;
 let v51CastLastMp3 = '';
 function v51StopCastMp3() {
@@ -11398,7 +11483,8 @@ function v51StopCastMp3() {
 }
 function v51PlayCastMp3(cat) {
   if (!getTvCastVoicePref()) return false;
-  const arr = V51_CAST_MP3[cat];
+  const toneMP3 = (typeof V57_CAST_MP3_BY_TONE !== 'undefined' && V57_CAST_MP3_BY_TONE[getCastTone()]) ? V57_CAST_MP3_BY_TONE[getCastTone()][cat] : null;
+  const arr = (toneMP3 && toneMP3.length) ? toneMP3 : V51_CAST_MP3[cat];
   if (!arr || !arr.length) return false;
   try {
     let pick = v51Rand(arr);
@@ -11558,6 +11644,7 @@ function v51ShowTvCast(text, speak, cat) {
   const el = document.getElementById('tvCast');
   const tx = document.getElementById('tvCastText');
   if (!el || !tx) return;
+  try { const bg = el.querySelector('.tv-cast-badge'); if (bg) bg.textContent = V57_TONES[getCastTone()].badge; } catch (e) {}
   tx.textContent = text;
   el.classList.remove('show');
   void el.offsetWidth;
@@ -11985,13 +12072,11 @@ function renderV51Settings() {
         '<button type="button" class="v54q-btn q-over" data-sc="보기" aria-label="보기 +1"><span>보기</span><small>+1</small></button>' +
         '<button type="button" class="v54q-btn q-over2" data-sc="더블보기" aria-label="더블 +2"><span>더블</span><small>+2</small></button>' +
         '<button type="button" class="v54q-btn q-onion" data-sc="양파" aria-label="양파 +3~5"><span>양파</span><small id="v54qOnionLbl">+3~5</small></button>' +
-      '</div>' +
-      '<button type="button" class="v54q-mic" id="v54qMic">🎙️ 말로 입력 <small>“일 파”처럼 말해요</small></button>';
+      '</div>';
     card.addEventListener('click', function (ev) {
       var t = ev.target;
       var b = t && t.closest ? t.closest('.v54q-btn') : null;
       if (b) { onQuickScore(b.getAttribute('data-sc')); return; }
-      if (t && t.closest && t.closest('#v54qMic')) v54StartVoice();
     });
     var play = $('playCard');
     if (play) play.insertBefore(card, play.firstChild);
@@ -12609,6 +12694,277 @@ function renderV51Settings() {
     toast: v54Toast, getMe: v54GetMe
   };
 })();
+
+/* =====================================================================
+   v57: 🎙️ 캐스터 톤 (표준 중계 / 구수한 사투리 / 예능 MC) · 🔆 화면 꺼짐 방지 UI
+   ===================================================================== */
+var V57_TONES = {
+  std: { label: '📻 표준 중계', sub: '차분한 정석', tag: '📻 표준', badge: '🎙️ 표준 중계 캐스터', preview: '미 선수, 버디! 오늘 1위 미 8,000원!' },
+  dialect: { label: '🗣️ 구수한 사투리', sub: '경상·충청 사투리', tag: '🗣️ 사투리', badge: '🎙️ 구수한 사투리 캐스터', preview: '아이구~ 미가 버디 띄부렀네! 1등이라꼬!' },
+  mc: { label: '🎪 예능 MC', sub: '하이텐션 진행', tag: '🎪 예능MC', badge: '🎪 예능 MC 캐스터', preview: '와아—! 미님 버디! 오늘의 주인공~!' }
+};
+var V57_TONE_ORDER = ['std', 'dialect', 'mc'];
+var V57_CAST_TONE = {
+  dialect: {
+    intro: ['아이구~', '자 자, 다들 들어 보이소!', '어머나!', '와아—!', '지금이다!', '캐스터 흥분했다!', '방금 전해졌데이!', '집중해 보이소!'],
+    tailOpen: ['오늘도 웃음만 가득하길 바란다!', '과연 누가 웃을라나?', '지갑 단속 잘해 두라~', '캐스터도 두근두근하네!', '가족 대결 막을 올린다!', '오늘 주인공은 누구일라~'],
+    tailWin: ['아이고 통장이…', '다음 홀에서 꼭 갚아야 된다!', '웃음은 내가 다 챈다~', '클럽하우스가 들썩이네!', '가족 우정은 오늘도 무사하다!', '복수는 바로 다음 홀이다!'],
+    tailDraw: ['다음 홀은 판돈이 커진다!', '두 손 모아 다음 홀을 기약하자!', '이월의 늪에 빠졌데이!', '한 골 차 승부는 계속된다!', '누가 먼저 웃을라~'],
+    tailBirdie: ['오늘 폼이 심상치 않다!', '캐스터도 박수를 보낸다!', '그린이 환하게 웃네!', '버디 사냥꾼 등장이다!'],
+    tailOnion: ['눈물 없이는 못 본다…', '양파향이 클럽하우스까지 퍼지네!', '괜찮다, 다음 홀은 파가 온다!', '캐스터도 조용히 눈물을 닦는다…']
+  },
+  mc: {
+    intro: ['두구두구—!', '자, 여러분—!', '와아—!', '짠—!', '지금입니다—!', '캐스터 흥분—!', '방금 전해졌습니다—!', '집중해 주세요—!'],
+    tailOpen: ['오늘도 웃음 폭탄 가즈아—!', '과연 누가 웃을까요—?', '지갑 단속 완료하셨나요—?', '캐스터 심장 두근두근—!', '가족 대결의 서막—!', '오늘의 주인공은 누구—?'],
+    tailWin: ['아이고 통장이…', '다음 홀에서 꼭 갚아야죠—!', '웃음은 제가 다 가져갑니다—!', '클럽하우스가 들썩이네요—!', '가족 우정은 오늘도 무사—!', '복수전은 바로 다음 홀—!'],
+    tailDraw: ['다음 홀은 판돈이 커집니다—!', '두 손 모아 다음 홀을 기약—!', '이월의 늪에 빠졌습니다—!', '한 골 차 승부 계속됩니다—!', '누가 먼저 웃을까요—?'],
+    tailBirdie: ['오늘 폼 미쳤습니다—!', '캐스터 박수 보냅니다—!', '그린이 환하게 웃네요—!', '버디 사냥꾼 등장—!'],
+    tailOnion: ['눈물 없이는 못 봅니다—…', '양파향이 클럽하우스까지—!', '괜찮아요, 다음 홀은 파—!', '캐스터도 눈물을 닦습니다—…']
+  }
+};
+
+function getCastTone() {
+  try { var t = prefGet('golf_cast_tone'); return V57_TONES[t] ? t : 'std'; } catch (e) { return 'std'; }
+}
+function applyCastToneUI() {
+  var cur = getCastTone();
+  var opts = document.querySelectorAll('.v57-tone-opt');
+  for (var i = 0; i < opts.length; i++) {
+    var on = opts[i].getAttribute('data-tone') === cur;
+    opts[i].classList.toggle('on', on);
+    opts[i].setAttribute('aria-checked', on ? 'true' : 'false');
+  }
+  var lines = document.querySelectorAll('.v57-tone-line');
+  for (var j = 0; j < lines.length; j++) lines[j].classList.toggle('on', lines[j].getAttribute('data-tone') === cur);
+  var chips = document.querySelectorAll('.v57-tone-chip');
+  for (var k = 0; k < chips.length; k++) {
+    var on2 = chips[k].getAttribute('data-tone') === cur;
+    chips[k].classList.toggle('on', on2);
+    chips[k].setAttribute('aria-checked', on2 ? 'true' : 'false');
+  }
+  var badge = document.querySelector('#tvCast .tv-cast-badge');
+  if (badge) badge.textContent = V57_TONES[cur].badge;
+}
+function v57RefreshTvToneCast() {
+  try {
+    if (!isTvMode()) return;
+    var all = computeAll();
+    if ((all.played || 0) >= 18) {
+      v51ShowTvCast(v51CastFinish(all.money, all.wins), getTvCastVoicePref(), 'finish18');
+      return;
+    }
+    var h = tvFindLiveHole(all.dones);
+    var d = getHole(h);
+    var inf = resolveHole(d.picks);
+    v51ShowTvCast(v51CastOpening(h, d, inf, (all.mults && all.mults[h]) || 1, all.settings.stake), getTvCastVoicePref());
+  } catch (e) {}
+}
+function setCastTone(t) {
+  if (!V57_TONES[t]) return;
+  try { prefSet('golf_cast_tone', t); } catch (e) {}
+  try { applyCastToneUI(); } catch (e) {}
+  try { v57RefreshTvToneCast(); } catch (e) {}
+}
+
+/* ---------- 🎙️ 톤별 멘트 생성기 (표준은 기존 v51 생성기 그대로 사용) ---------- */
+function v57ToneWord(tone, key) {
+  var T = V57_CAST_TONE[tone];
+  return (T && T[key] && T[key].length) ? v51Rand(T[key]) : '';
+}
+(function () {
+  if (typeof window === 'undefined' || window.__v57CastWrapped) return;
+  window.__v57CastWrapped = true;
+  var O = {
+    result: window.v51CastResult,
+    opening: window.v51CastOpening,
+    pick: window.v51CastPick,
+    birdie: window.v51CastBirdie,
+    onion: window.v51CastOnion,
+    lead: window.v51CastLead,
+    finish: window.v51CastFinish
+  };
+
+  function toneResult(tone, h, data, info, mult, stake) {
+    var I = v57ToneWord(tone, 'intro');
+    var r1 = v51TeamMembers(info, '1'), b1 = v51TeamMembers(info, '2');
+    var cfg = v54CurrentCfg();
+    var dia = tone === 'dialect';
+    if (v56IsIndivCfg(cfg)) {
+      var wi = v56IndivWinner(data.result);
+      if (wi >= 0) {
+        var losers = cfg.members.filter(function (mi) { return mi !== wi; }).map(function (mi) { return PLAYERS[mi]; });
+        if (dia) return I + ' ' + h + '홀은 ' + PLAYERS[wi] + '가 해냈다! ' + v51NamesTxt(losers) + '은 각각 회비 ' + v51Money(stake * mult) + ' 낸다! ' + v57ToneWord(tone, 'tailWin');
+        return I + ' ' + h + '홀은 ' + PLAYERS[wi] + ' 승리—! ' + v51NamesTxt(losers) + '은 각각 회비 ' + v51Money(stake * mult) + ' 납부!! ' + v57ToneWord(tone, 'tailWin');
+      }
+      var nextMultI = h < 18 ? (getSettings().carry ? mult + 1 : 1) : mult;
+      if (dia) return I + ' ' + h + '홀 공동 1위 무승부! ' + (h < 18 ? ('다음 ' + (h + 1) + '홀은 ' + nextMultI + '배 배판, 판돈 ' + v51Money(stake * nextMultI) + '! ') : '18홀까지 무승부! ') + v57ToneWord(tone, 'tailDraw');
+      return I + ' ' + h + '홀 공동 1위 무승부—! ' + (h < 18 ? ('다음 ' + (h + 1) + '홀은 ' + nextMultI + '배 배판, 판돈 ' + v51Money(stake * nextMultI) + '! ') : '18홀까지 무승부—! ') + v57ToneWord(tone, 'tailDraw');
+    }
+    if (data.result === '1') {
+      if (dia) return I + ' ' + h + '홀은 빨강이 이겼데이! ' + v51NamesTxt(r1) + ' 신났다, ' + v51NamesTxt(b1) + '은 회비 ' + v51Money(stake * mult) + ' 내야 된다! ' + v57ToneWord(tone, 'tailWin');
+      return I + ' ' + h + '홀은 빨강 승리—! ' + v51NamesTxt(r1) + ' 환호!! ' + v51NamesTxt(b1) + '은 회비 ' + v51Money(stake * mult) + ' 납부!! ' + v57ToneWord(tone, 'tailWin');
+    }
+    if (data.result === '2') {
+      if (dia) return I + ' ' + h + '홀은 파랑이 이겼데이! ' + v51NamesTxt(b1) + ' 신났다, ' + v51NamesTxt(r1) + '은 회비 ' + v51Money(stake * mult) + ' 내야 된다! ' + v57ToneWord(tone, 'tailWin');
+      return I + ' ' + h + '홀은 파랑 승리—! ' + v51NamesTxt(b1) + ' 환호!! ' + v51NamesTxt(r1) + '은 회비 ' + v51Money(stake * mult) + ' 납부!! ' + v57ToneWord(tone, 'tailWin');
+    }
+    var nextMult = h < 18 ? (getSettings().carry ? mult + 1 : 1) : mult;
+    if (dia) return I + ' ' + h + '홀 무승부! 아무도 못 이겼다. ' + (h < 18 ? ('다음 ' + (h + 1) + '홀은 ' + nextMult + '배 배판, 판돈 ' + v51Money(stake * nextMult) + '! ') : '18홀까지 무승부! ') + v57ToneWord(tone, 'tailDraw');
+    return I + ' ' + h + '홀 무승부—! 아무도 못 이겼어요! ' + (h < 18 ? ('다음 ' + (h + 1) + '홀은 ' + nextMult + '배 배판, 판돈 ' + v51Money(stake * nextMult) + '! ') : '18홀까지 무승부! ') + v57ToneWord(tone, 'tailDraw');
+  }
+
+  function toneOpening(tone, h, data, info, mult, stake) {
+    var I = v57ToneWord(tone, 'intro');
+    var r1 = v51TeamMembers(info, '1'), b1 = v51TeamMembers(info, '2'), k1 = v51TeamMembers(info, 'K');
+    var cfg = v54CurrentCfg();
+    var dia = tone === 'dialect';
+    if (v56IsIndivCfg(cfg)) {
+      if (data.result === 'D' || v56IndivWinner(data.result) >= 0) return toneResult(tone, h, data, info, mult, stake);
+      var multTxtI = mult > 1 ? (' · ' + mult + '배 배판') : '';
+      var names = v51NamesTxt(cfg.members.map(function (mi) { return PLAYERS[mi]; }));
+      if (dia) return I + ' ' + h + '홀 1:1:1:1 개인전 시작이다! 판돈 ' + v51Money(stake * mult) + multTxtI + '. ' + names + ' 네 명 각자 승부다! ' + v57ToneWord(tone, 'tailOpen');
+      return I + ' ' + h + '홀 1:1:1:1 개인전 시작—! 판돈 ' + v51Money(stake * mult) + multTxtI + '. ' + names + ' 네 명 각자 승부! ' + v57ToneWord(tone, 'tailOpen');
+    }
+    if (!info.valid) {
+      var picked = info.c1 + info.c2 + info.cK;
+      var tgt = (info.needs ? (info.needs['1'] + info.needs['2'] + info.needs.K - 1) : 4);
+      return I + ' ' + h + '홀 편 뽑는 중! 지금 ' + picked + '/' + tgt + '명… ' + v57ToneWord(tone, 'tailOpen');
+    }
+    if (data.result === '1' || data.result === '2' || data.result === 'D') return toneResult(tone, h, data, info, mult, stake);
+    var multTxt = mult > 1 ? (' · ' + mult + '배 배판') : '';
+    var kTxt = k1.length ? (', 깍두기 ' + v51NamesTxt(k1)) : '';
+    if (dia) return I + ' ' + h + '홀 시작이다! 판돈 ' + v51Money(stake * mult) + multTxt + '. 빨강 ' + v51NamesTxt(r1) + ' 대 파랑 ' + v51NamesTxt(b1) + kTxt + '! ' + v57ToneWord(tone, 'tailOpen');
+    return I + ' ' + h + '홀 시작—! 판돈 ' + v51Money(stake * mult) + multTxt + '. 빨강 ' + v51NamesTxt(r1) + ' 대 파랑 ' + v51NamesTxt(b1) + kTxt + '—! ' + v57ToneWord(tone, 'tailOpen');
+  }
+
+  function tonePick(tone, h, info) {
+    var I = v57ToneWord(tone, 'intro');
+    var r1 = v51TeamMembers(info, '1'), b1 = v51TeamMembers(info, '2'), k1 = v51TeamMembers(info, 'K');
+    if (tone === 'dialect') return I + ' ' + h + '홀 편 공개! 빨강 ' + v51NamesTxt(r1) + ', 파랑 ' + v51NamesTxt(b1) + ', 깍두기 ' + v51NamesTxt(k1) + '! ' + v57ToneWord(tone, 'tailOpen');
+    return I + ' ' + h + '홀 편 공개—! 빨강 ' + v51NamesTxt(r1) + ', 파랑 ' + v51NamesTxt(b1) + ', 깍두기 ' + v51NamesTxt(k1) + '! ' + v57ToneWord(tone, 'tailOpen');
+  }
+
+  function toneBirdie(tone, h, name, score, n) {
+    var head = (score === '버디') ? '버디' : (score + '!');
+    var I = v57ToneWord(tone, 'intro');
+    if (tone === 'dialect') return I + ' ' + h + '홀 ' + name + ' ' + head + '! ' + (score === '버디' ? ('오늘 ' + n + '번째 버디! ') : '') + v57ToneWord(tone, 'tailBirdie');
+    return I + ' ' + h + '홀 ' + name + ' ' + head + '—! ' + (score === '버디' ? ('오늘 ' + n + '번째 버디! ') : '') + v57ToneWord(tone, 'tailBirdie');
+  }
+
+  function toneOnion(tone, h, name, score) {
+    var I = v57ToneWord(tone, 'intro');
+    if (tone === 'dialect') return I + ' ' + h + '홀 ' + name + ' 양파 +5! ' + v57ToneWord(tone, 'tailOnion');
+    return I + ' ' + h + '홀 ' + name + ' 양파 +5—! ' + v57ToneWord(tone, 'tailOnion');
+  }
+
+  function toneLead(tone, name, money, name2, diff2) {
+    if (tone === 'dialect') return '🚨 1위 바뀌었다! ' + name + '님이 ' + v51Money(money) + '으로 선두로 올라섰데이! ' + (name2 ? ('2위 ' + name2 + '와 ' + v51Money(diff2) + ' 차!') : '');
+    return '🚨 1위 교체—! ' + name + '님이 ' + v51Money(money) + '으로 선두 등극!! ' + (name2 ? ('2위 ' + name2 + '와 ' + v51Money(diff2) + ' 차!') : '');
+  }
+
+  function toneFinish(tone, money, wins) {
+    var mem = v54CurrentCfg().members;
+    var inMem = function (i) { return mem.indexOf(i) >= 0; };
+    var total = 0;
+    for (var i = 0; i < 5; i++) { if (inMem(i)) total += (Number(money[i]) || 0); }
+    var order = mem.slice().sort(function (a, b) { return money[a] - money[b] || wins[b] - wins[a]; });
+    var mvp = order[0];
+    var maxPay = 0;
+    for (var j = 0; j < 5; j++) { if (inMem(j) && money[j] > maxPay) maxPay = money[j]; }
+    var kings = [];
+    for (var k = 0; k < 5; k++) { if (inMem(k) && maxPay > 0 && money[k] === maxPay) kings.push(PLAYERS[k]); }
+    var kingTxt = kings.length ? (kings.join('·') + ' (' + v51Money(maxPay) + ')') : '없음';
+    if (tone === 'dialect') return '🏆 18홀 다 돌았데이! 👑 오늘의 MVP ' + PLAYERS[mvp] + ' (' + wins[mvp] + '승 · ' + v51Money(money[mvp]) + ') · 💸 회비왕 ' + kingTxt + ' · 💰 총 모인 돈 ' + v51Money(total) + '이라꼬!';
+    return '🏆 18홀 최종 정산—! 👑 오늘의 주인공 ' + PLAYERS[mvp] + '!! (' + wins[mvp] + '승 · ' + v51Money(money[mvp]) + ') · 💸 회비왕 ' + kingTxt + ' · 💰 총 모인 돈 ' + v51Money(total) + '!! 짝짝짝!';
+  }
+
+  window.v51CastResult = function (h, data, info, mult, stake) {
+    var t = getCastTone();
+    return t === 'std' ? O.result.apply(this, arguments) : toneResult(t, h, data, info, mult, stake);
+  };
+  window.v51CastOpening = function (h, data, info, mult, stake) {
+    var t = getCastTone();
+    return t === 'std' ? O.opening.apply(this, arguments) : toneOpening(t, h, data, info, mult, stake);
+  };
+  window.v51CastPick = function (h, info) {
+    var t = getCastTone();
+    return t === 'std' ? O.pick.apply(this, arguments) : tonePick(t, h, info);
+  };
+  window.v51CastBirdie = function (h, name, score, n) {
+    var t = getCastTone();
+    return t === 'std' ? O.birdie.apply(this, arguments) : toneBirdie(t, h, name, score, n);
+  };
+  window.v51CastOnion = function (h, name, score) {
+    var t = getCastTone();
+    return t === 'std' ? O.onion.apply(this, arguments) : toneOnion(t, h, name, score);
+  };
+  window.v51CastLead = function (name, money, name2, diff2) {
+    var t = getCastTone();
+    return t === 'std' ? O.lead.apply(this, arguments) : toneLead(t, name, money, name2, diff2);
+  };
+  window.v51CastFinish = function (money, wins) {
+    var t = getCastTone();
+    return t === 'std' ? O.finish.apply(this, arguments) : toneFinish(t, money, wins);
+  };
+})();
+
+/* ---------- UI 바인딩 ---------- */
+(function initV57ToneUi() {
+  function bindTone(sel) {
+    var list = document.querySelectorAll(sel);
+    for (var i = 0; i < list.length; i++) {
+      (function (b) {
+        b.addEventListener('click', function () {
+          setCastTone(b.getAttribute('data-tone'));
+          try { playSfx('tick'); } catch (e) {}
+        });
+      })(list[i]);
+    }
+  }
+  bindTone('.v57-tone-opt');
+  bindTone('.v57-tone-chip');
+  var sb = document.getElementById('settingsBtn');
+  if (sb) sb.addEventListener('click', function () { try { applyCastToneUI(); } catch (e) {} });
+  try { applyCastToneUI(); } catch (e) {}
+  try {
+    if (typeof window.render === 'function' && !window.render.__v57wrap) {
+      var origRender = window.render;
+      var wr = function () {
+        var r = origRender.apply(this, arguments);
+        try { applyCastToneUI(); } catch (e) {}
+        return r;
+      };
+      wr.__v57wrap = true;
+      window.render = wr;
+    }
+    if (typeof window.renderTv === 'function' && !window.renderTv.__v57wrap) {
+      var origTv = window.renderTv;
+      var wt = function () {
+        var r = origTv.apply(this, arguments);
+        try { applyCastToneUI(); } catch (e) {}
+        return r;
+      };
+      wt.__v57wrap = true;
+      window.renderTv = wt;
+    }
+  } catch (e) {}
+})();
+(function initV57WakeUi() {
+  var tb = document.getElementById('v57WakeTopBtn');
+  if (tb) tb.onclick = function () { try { toggleWakePref(); } catch (e) {} };
+  var sw = document.getElementById('v57WakeSwitch');
+  if (sw) sw.onclick = function () { try { toggleWakePref(); } catch (e) {} };
+  try { updateWakeBtn(); } catch (e) {}
+})();
+try {
+  window.V57 = {
+    tones: V57_TONES,
+    getTone: getCastTone,
+    setTone: setCastTone,
+    applyCastToneUI: applyCastToneUI,
+    wakeUI: function () { try { updateWakeBtn(); } catch (e) {} }
+  };
+} catch (e) {}
 
 bootApp();
 
@@ -13560,6 +13916,9 @@ html.v54[data-theme="clubhouse"][data-tv="1"] .tv-rrow.tv-first.v54-gold {
 .tv-hcell.tv-h-i .tv-hres { background: linear-gradient(180deg, #FBBF24 0%, #D97706 100%); color: #FFFFFF; }
 .tv-hindiv { color: #8A5A1C; font-weight: 800; }
 .res-btn.v56-ibtn:disabled { opacity: .45; }
+</style>
+<style id="v57-css">
+html.v57[data-tv="0"] #topCard{min-height:142px}html.v57[data-tv="0"] #topCard>.top-bar h1{font-size:16.5px;line-height:30px;display:inline-flex;align-items:center;gap:3px}html.v57[data-tv="0"] #topCard>.top-bar h1 .ico{width:32px;height:32px;vertical-align:middle}html.v57[data-tv="0"] #topCard>.top-bar .next-meet-badge{min-height:32px;height:32px;font-size:12px;padding:0 10px}html.v57[data-tv="0"] #topCard>.top-actions{gap:5px}html.v57[data-tv="0"] #topCard>.top-actions .pill-btn{min-height:40px;height:40px;font-size:14px;padding:0 4px;border-radius:13px;letter-spacing:-0.04em}html.v57[data-tv="0"] #topCard>.top-actions .pill-btn.v57-wake-top{flex:0 0 60px;width:60px;padding:0 2px;gap:1px;font-size:11px;letter-spacing:-0.01em}html.v57[data-tv="0"] #topCard>.top-actions .pill-btn.v57-wake-top .ico3{width:25px;height:25px}html.v57[data-tv="0"] #topCard>.top-actions .pill-btn.v57-wake-top.active{background:linear-gradient(180deg,#2F7A52 0%,#17472E 100%);color:#FFF8E7;border-color:rgba(232,197,110,.78)}html.v57[data-tv="0"] #topCard>.top-actions .pill-btn.v57-wake-top:not(.active){opacity:.72}html.v57[data-tv="0"] #topCard>.core-bar{height:36px;min-height:36px}html.v57[data-tv="0"] #topCard>.core-bar .date-pill-wrap .date-pill-btn,html.v57[data-tv="0"] #topCard>.core-bar>.pill-btn:not(.undo-btn){font-size:13.5px}html.v57[data-tv="0"] #topCard>.core-bar .date-pill-wrap::after,html.v57[data-tv="0"] #topCard>.core-bar #stakeBtn::after{font-size:13px}html.v57[data-tv="0"] #topCard>.core-bar .undo-btn{height:30px;min-height:30px;font-size:12.5px;padding:0 9px}html.v57[data-tv="0"] #v54Quick{padding:3px 9px 3px;margin-bottom:3px}html.v57[data-tv="0"] #v54Quick .v54q-title{font-size:14px}html.v57[data-tv="0"] #v54Quick .v54q-me{font-size:12.5px}html.v57[data-tv="0"] #v54Quick .v54q-me img{width:22px;height:22px}html.v57[data-tv="0"] #v54Quick .v54q-hole{font-size:11px}html.v57[data-tv="0"] #v54Quick .v54q-btns{margin-top:3px;gap:4px}html.v57[data-tv="0"] #v54Quick .v54q-btn{min-height:41px}html.v57[data-tv="0"] #v54Quick .v54q-btn span{font-size:13.5px}html.v57[data-tv="0"] #v54Quick .v54q-btn small{font-size:10px}html.v57[data-tv="0"] #v54Quick .v54q-mic{min-height:30px;margin-top:3px;font-size:13px}html.v57[data-tv="0"] #v54Quick .v54q-mic small{font-size:10.5px}html.v57[data-tv="0"] #playCard .rank-strip{gap:4px}html.v57[data-tv="0"] .rank-tile{padding:0 2px 1px}html.v57[data-tv="0"] .rank-name,html.v57[data-tv="0"] .rank-money,html.v57[data-tv="0"] .rank-tile>div:last-child{margin-top:0 !important}html.v57[data-tv="0"] .rank-tile .p-avatar.xs{width:20px;height:20px;margin-right:2px;vertical-align:-5px}html.v57[data-tv="0"] .rank-top{font-size:9.5px}html.v57[data-tv="0"] .rank-name{font-size:13.5px;line-height:1.2}html.v57[data-tv="0"] .rank-money{font-size:12px;line-height:1.15}html.v57[data-tv="0"] .rank-tile>div:last-child{font-size:10.5px !important}html.v57[data-tv="0"] #playCard #potBar{font-size:11.5px !important}html.v57[data-tv="0"] .hole-progress{height:4px}html.v57[data-tv="0"] .hole-chip{height:32px;min-width:36px;padding:0 8px;font-size:12.5px}html.v57[data-tv="0"] #holeStrip{-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 14px,#000 calc(100% - 14px),transparent 100%);mask-image:linear-gradient(90deg,transparent 0,#000 14px,#000 calc(100% - 14px),transparent 100%);padding-left:2px;padding-right:2px}html.v57[data-tv="0"] .hole-head{grid-template-columns:minmax(0,1fr)86px !important;margin:2px 0 2px !important}html.v57[data-tv="0"] .hole-head::after{width:86px !important;height:46px !important}html.v57[data-tv="0"] .hole-head .nav-btn{width:30px;height:30px;flex:0 0 30px;font-size:16px}html.v57[data-tv="0"] .hole-head .hole-title{font-size:15px !important;min-height:30px !important;padding:1px 5px !important}html.v57[data-tv="0"] .hole-head .badges{gap:2px !important}html.v57[data-tv="0"] #v54CountChip{height:30px;font-size:11.5px;padding:0 7px 0 6px}html.v57[data-tv="0"] #v54CountChip .v54-sub,html.v57[data-tv="0"] #v54CountChip i{font-size:9px}html.v57[data-tv="0"] .hole-head .pill-btn{min-height:24px !important;height:24px;padding:0 6px !important;font-size:11px !important;gap:2px !important}html.v57[data-tv="0"] .hole-head .pill-btn .ico{width:14px;height:14px}html.v57[data-tv="0"] .hole-head .badge{font-size:11px !important;padding:3px 7px !important}html.v57[data-tv="0"] .par-row{margin:0 0 4px !important;gap:5px !important}html.v57[data-tv="0"] .course-input{height:32px !important;font-size:13.5px}html.v57[data-tv="0"] .par-btn{width:32px !important;height:32px !important;font-size:13px}html.v57[data-tv="0"] .par-total{font-size:12px}html.v57[data-tv="0"] .p-row{padding:1px 2px !important;grid-template-columns:58px minmax(0,1fr)70px !important;gap:4px !important;border-radius:11px}html.v57[data-tv="0"] .p-row .p-avatar.sm{width:24px;height:24px;margin-right:2px;vertical-align:-4px}html.v57[data-tv="0"] .p-name{font-size:14.5px;line-height:1.1}html.v57[data-tv="0"] .p-total{font-size:10.5px !important;line-height:1.05;margin-top:0 !important}html.v57[data-tv="0"] .p-row .team-btn{min-height:32px !important;font-size:12.5px !important;border-radius:9px}html.v57[data-tv="0"] .p-row .score-sel{min-height:32px !important;font-size:11.5px !important;border-radius:9px}html.v57[data-tv="0"] .res-btn{min-height:38px !important;font-size:13.5px !important}html.v57[data-tv="0"] .footer-actions.play-footer{margin-top:3px !important}html.v57[data-tv="0"] .play-footer .save-btn{min-height:40px !important;font-size:14.5px !important;border-radius:12px}html.v57[data-tv="0"] #extraActionsCard{padding:1px 9px !important}html.v57[data-tv="0"] #extraActionsCard .play-footer .ghost-btn{min-height:29px !important;font-size:13px !important;border-radius:10px !important}html.v57[data-tv="0"] #sheetBarCard{padding:1px 7px 1px !important}html.v57[data-tv="0"] .sheet-tab,html.v57[data-tv="0"] .sheet-add{min-height:30px !important;height:30px;font-size:11.5px !important;padding:0 8px !important;border-radius:9px !important}html.v57[data-tv="0"] .sheet-tab .ico{width:15px;height:15px;margin-right:2px}html.v57[data-tv="0"] .wrap{gap:3px}html.v57[data-tv="0"] #playCard{padding:5px 9px 5px !important}html.v57[data-tv="0"] body{padding-top:5px;padding-bottom:4px}html.v57 #settingsModal .p-modal{max-height:93vh;padding:13px 14px 13px}html.v57 #settingsModal .p-modal-head{margin-bottom:7px}html.v57 #settingsModal .p-modal-title{font-size:18px}html.v57 #settingsModal .settings-grid{gap:5px}html.v57 #settingsModal .settings-grid .settings-opt{min-height:40px;font-size:14px;gap:3px}html.v57 #settingsModal .v51-set-block{margin-top:8px;padding:8px 10px 8px}html.v57 #settingsModal .v51-set-title{margin-bottom:4px;font-size:11.5px}html.v57 #settingsModal .v51-sfx-theme-row .v51-sfx-opt{min-height:36px}html.v57 #settingsModal .v51-slider-row{margin-top:4px}html.v57 #settingsModal .v51-bgm-toggle{min-height:34px;margin-top:5px}html.v57 #settingsModal .v51-pin-row .pill-btn{min-height:32px}.v57-set-block{margin-top:8px;padding:9px 10px 9px;border-radius:14px;background:var(--fill);box-shadow:inset 0 0 0 1px var(--edge)}.v57-set-title{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:900;color:var(--text);letter-spacing:-0.02em;margin-bottom:6px}.v57-set-sub{margin-left:auto;font-size:10px;font-weight:800;color:var(--quiet)}.v57-tone-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.v57-tone-opt{appearance:none;border:0;cursor:pointer;font:inherit;min-height:46px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:4px 2px;border-radius:11px;background:var(--card);color:var(--text);box-shadow:inset 0 0 0 1px var(--edge),0 2px 0 rgba(120,100,50,.14);transition:transform .08s ease}.v57-tone-opt b{font-size:11.5px;font-weight:900;letter-spacing:-0.04em;white-space:nowrap}.v57-tone-opt small{font-size:9.5px;font-weight:800;color:var(--quiet);letter-spacing:-0.03em;white-space:nowrap}.v57-tone-opt.on{background:linear-gradient(180deg,#2F7A52 0%,#17472E 100%);color:#FFF8E7;box-shadow:0 0 0 2px #E8C56E,0 5px 10px -5px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.25)}.v57-tone-opt.on small{color:#EAD9A5}.v57-tone-preview{margin-top:7px;padding:6px 8px 6px;border-radius:10px;background:rgba(255,255,255,.62);box-shadow:inset 0 0 0 1px rgba(196,178,130,.45);display:grid;gap:4px}html[data-theme="clubhouse"] .v57-tone-preview{background:#FFFDF6}.v57-tone-line{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:700;color:var(--quiet);line-height:1.3;letter-spacing:-0.03em;padding:2px 4px;border-radius:7px}.v57-tone-line .v57-tone-tag{flex:0 0 48px;text-align:center;font-size:9.5px;font-weight:900;padding:2px 0;border-radius:999px;background:var(--fill);color:var(--quiet);box-shadow:inset 0 0 0 1px var(--edge);white-space:nowrap}.v57-tone-line .v57-tone-quote{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.v57-tone-line.on{background:#FFF3CE;color:#4A3208;font-weight:900;box-shadow:inset 0 0 0 1px rgba(197,155,56,.55)}.v57-tone-line.on .v57-tone-tag{background:linear-gradient(180deg,#2F7A52 0%,#17472E 100%);color:#FFF8E7;box-shadow:none}.v57-wake-row{display:flex;align-items:center;gap:10px}.v57-wake-info{flex:1 1 auto;min-width:0}.v57-wake-info .v57-set-title{margin-bottom:2px}.v57-wake-desc{font-size:10.5px;font-weight:700;color:var(--quiet);letter-spacing:-0.03em;line-height:1.3}.v57-wake-state{font-size:10px;font-weight:900;padding:1px 7px;border-radius:999px;background:var(--green-bg);color:var(--green);box-shadow:inset 0 0 0 1px rgba(22,128,61,.35)}.v57-wake-state.off{background:var(--fill);color:var(--quiet);box-shadow:inset 0 0 0 1px var(--edge)}.v57-switch{appearance:none;border:0;cursor:pointer;flex:0 0 auto;position:relative;width:56px;height:32px;border-radius:999px;padding:0;background:#CFC7B4;box-shadow:inset 0 2px 4px rgba(60,45,10,.28),inset 0 0 0 1px rgba(120,100,50,.25);transition:background .18s ease}.v57-switch .v57-switch-knob{position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:linear-gradient(180deg,#FFFFFF 0%,#F1EAD8 100%);box-shadow:0 2px 4px rgba(40,30,5,.35),inset 0 1px 0 #FFFFFF;transition:transform .18s cubic-bezier(.3,1.4,.5,1)}.v57-switch.on{background:linear-gradient(180deg,#2E8B57 0%,#1B5E3A 100%);box-shadow:inset 0 2px 4px rgba(0,0,0,.25),0 0 0 1.5px #E8C56E}.v57-switch.on .v57-switch-knob{transform:translateX(24px)}.v57-wake-badge{display:inline-flex;align-items:center;gap:5px;margin-top:6px;padding:3px 8px;border-radius:999px;font-size:10px;font-weight:800;letter-spacing:-0.03em;background:var(--green-bg);color:var(--green);box-shadow:inset 0 0 0 1px rgba(22,128,61,.28);white-space:nowrap}.v57-wake-badge i{width:6px;height:6px;border-radius:50%;background:#22C55E;box-shadow:0 0 0 2px rgba(34,197,94,.25)}.v57-wake-badge.off{background:var(--fill);color:var(--quiet);box-shadow:inset 0 0 0 1px var(--edge)}.v57-wake-badge.off i{background:#9CA3AF;box-shadow:none}.v57-wake-badge.warn{background:var(--amber-bg);color:var(--amber);box-shadow:inset 0 0 0 1px rgba(180,83,9,.3)}.v57-wake-badge.warn i{background:#D97706;box-shadow:none}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-topbar{padding:3px 10px 4px 12px;gap:4px 10px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-brand-title{font-size:24px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-brand-title .ico3{width:35px;height:35px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-livepill{font-size:14px;padding:3px 10px 3px 9px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-date{font-size:17px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-chip{font-size:14px;padding:2px 10px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-bar .pill-btn{min-height:36px;height:36px;padding:0 10px;font-size:13px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-wake-btn .ico3,html.v57[data-theme="clubhouse"][data-tv="1"] .tv-exit-btn .ico3{width:24px;height:24px;margin-right:3px;vertical-align:-5px}html.v57[data-tv="1"] .v57-tone-seg{display:inline-flex;align-items:center;gap:3px;padding:3px;border-radius:12px;background:rgba(6,21,13,.5);box-shadow:inset 0 1.5px 3px rgba(0,0,0,.5),inset 0 0 0 1px rgba(232,197,110,.42)}html.v57[data-tv="1"] .v57-tone-chip{appearance:none;border:0;cursor:pointer;font:inherit;height:28px;padding:0 8px;border-radius:9px;font-size:12.5px;font-weight:800;letter-spacing:-0.03em;white-space:nowrap;color:#E8F0E2;background:transparent;transition:transform .08s ease}html.v57[data-tv="1"] .v57-tone-chip:active{transform:translateY(1px)}html.v57[data-tv="1"] .v57-tone-chip.on{background:linear-gradient(180deg,#FFF0B8 0%,#F5D176 55%,#DDA93E 100%);color:#3B2404;box-shadow:0 2px 0 #9B7522,inset 0 1px 0 rgba(255,255,255,.8)}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-gcard{padding:2px 9px 2px 5px;border-radius:14px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-gcard.tv-ghead{padding-right:11px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-gico{width:32px;height:32px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-gtitle{font-size:11px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-gval{font-size:15px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-stake-amt .ico3{width:35px;height:35px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-result{min-height:38px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-result .ico3{width:35px;height:35px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-team{padding:3px 7px 4px;margin-top:4px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-team-head{margin-bottom:2px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-team-title{font-size:18px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-team-title .ico3{width:25px;height:25px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-team-chip .ico3{width:17px;height:17px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-pcard{padding:2px 6px 3px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-pname{font-size:25px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-pname .p-avatar.tv{width:28px;height:28px;margin-right:3px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-pstate{font-size:12px;padding:1px 7px;gap:2px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-pstate .ico3{width:16px;height:16px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-pscore{font-size:21px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-side-head .tv-side-title{font-size:19px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-side-title .ico3{width:28px;height:28px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-side-sub{font-size:13.5px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-side-sub .ico3{width:21px;height:21px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-rrow{grid-template-columns:44px minmax(0,1fr)auto 56px 46px;padding:1px 9px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-medal{width:40px;height:40px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-medal b{font-size:13px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-rnum{font-size:24px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-rrow.tv-first .tv-rrank{font-size:26px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-crown{width:42px;height:42px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-rname .p-avatar.tv{width:32px;height:32px;margin-right:4px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-rname{font-size:26px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-rmoney{font-size:20px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-rpar{font-size:18px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-rwins{font-size:14.5px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-gridhead .tv-side-title{font-size:17.5px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-gridhead .tv-side-title>.ico3{width:26px;height:26px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-legend{font-size:12px;gap:8px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-lg{width:12px;height:12px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-hno{font-size:16px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-hres{font-size:11.5px;padding:2px 7px 2.5px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-hcell{padding:2px 1px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-hteams{font-size:12.5px;column-gap:3px;letter-spacing:-0.03em}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-hico{width:16px;height:16px;margin-right:0;vertical-align:-3px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-hmult{font-size:10px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-cast{padding:5px 12px 6px;gap:10px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-cast-badge{font-size:14.5px;padding:3px 11px}html.v57[data-theme="clubhouse"][data-tv="1"] .tv-cast-text{font-size:18px;line-height:1.24}html.v57c[data-tv="0"] #v54qMic,html.v57c[data-tv="0"] #v54Quick .v54q-mic{display:none !important}html.v57c[data-tv="0"] #playCard>.footer-actions.play-footer{display:none !important}html.v57c[data-tv="0"] .wrap{gap:5px}html.v57c[data-tv="0"] #playCard{padding:6px 10px 6px !important}html.v57c[data-tv="0"] #topCard{padding:10px 10px 10px;min-height:142px}html.v57c[data-tv="0"] #topCard>.top-bar h1{font-size:17px;line-height:34px}html.v57c[data-tv="0"] #topCard>.top-bar h1 .ico{width:36px;height:36px}html.v57c[data-tv="0"] #topCard>.top-bar .next-meet-badge{min-height:36px;height:36px;font-size:12.5px;padding:0 12px}html.v57c[data-tv="0"] #topCard>.top-actions .pill-btn{min-height:44px;height:44px;border-radius:14px}html.v57c[data-tv="0"] #topCard>.top-actions .pill-btn.v57-wake-top{flex:0 0 62px;width:62px;font-size:11.5px}html.v57c[data-tv="0"] #topCard>.top-actions .pill-btn.v57-wake-top .ico3{width:28px;height:28px}html.v57c[data-tv="0"] #topCard>.core-bar{height:38px;min-height:38px}html.v57c[data-tv="0"] #topCard>.core-bar .date-pill-wrap .date-pill-btn,html.v57c[data-tv="0"] #topCard>.core-bar>.pill-btn:not(.undo-btn){font-size:14px}html.v57c[data-tv="0"] #topCard>.core-bar .date-pill-wrap::after,html.v57c[data-tv="0"] #topCard>.core-bar #stakeBtn::after{font-size:13.5px}html.v57c[data-tv="0"] #topCard>.core-bar .undo-btn{height:33px;min-height:33px;font-size:13px;padding:0 10px}html.v57c[data-tv="0"] #v54Quick{padding:4px 10px 4px;margin-bottom:3px}html.v57c[data-tv="0"] #v54Quick .v54q-head{gap:7px}html.v57c[data-tv="0"] #v54Quick .v54q-title{font-size:14.5px}html.v57c[data-tv="0"] #v54Quick .v54q-me{font-size:13px;padding:0 8px 0 1px}html.v57c[data-tv="0"] #v54Quick .v54q-me img{width:26px;height:26px}html.v57c[data-tv="0"] #v54Quick .v54q-hole{font-size:11.5px}html.v57c[data-tv="0"] #v54Quick .v54q-btns{margin-top:4px;gap:4px}html.v57c[data-tv="0"] #v54Quick .v54q-btn{min-height:44px;border-radius:13px}html.v57c[data-tv="0"] #v54Quick .v54q-btn span{font-size:14px}html.v57c[data-tv="0"] #v54Quick .v54q-btn small{font-size:10.5px}html.v57c[data-tv="0"] .rank-tile{padding:0 2px 1px}html.v57c[data-tv="0"] .rank-tile .p-avatar.xs{width:26px;height:26px;margin-right:2px;vertical-align:-5px}html.v57c[data-tv="0"] .rank-name{font-size:14.5px;line-height:1.15}html.v57c[data-tv="0"] #potBar{margin-top:3px !important;font-size:12px !important}html.v57c[data-tv="0"] .hole-chip{height:34px;min-width:38px;padding:0 9px;font-size:13px}html.v57c[data-tv="0"] .hole-head{margin:2px 0 2px !important}html.v57c[data-tv="0"] .hole-head .nav-btn{width:34px;height:34px;flex:0 0 34px;font-size:18px}html.v57c[data-tv="0"] .hole-head .hole-title{font-size:16px !important;min-height:34px !important}html.v57c[data-tv="0"] #v54CountChip{height:34px;font-size:12.5px}html.v57c[data-tv="0"] .hole-head .pill-btn{min-height:26px !important;height:26px;font-size:11.5px !important;padding:0 7px !important}html.v57c[data-tv="0"] .hole-head .pill-btn .ico{width:16px;height:16px}html.v57c[data-tv="0"] .hole-head .badge{font-size:11.5px !important;padding:3px 7px !important}html.v57c[data-tv="0"] .par-row{margin:0 0 4px !important;gap:5px !important}html.v57c[data-tv="0"] .course-input{height:36px !important;font-size:14px}html.v57c[data-tv="0"] .par-btn{width:36px !important;height:36px !important;font-size:13.5px}html.v57c[data-tv="0"] .par-total{font-size:12.5px}html.v57c[data-tv="0"] .p-row{padding:1px 2px !important;grid-template-columns:58px minmax(0,1fr)70px !important;gap:4px !important}html.v57c[data-tv="0"] .p-row .p-avatar.sm{width:30px;height:30px;margin-right:2px;vertical-align:-5px}html.v57c[data-tv="0"] .p-name{font-size:15.5px}html.v57c[data-tv="0"] .p-row .team-btn{min-height:38px !important;font-size:13.5px !important;border-radius:10px}html.v57c[data-tv="0"] .p-row .score-sel{min-height:38px !important;font-size:12px !important;border-radius:10px}html.v57c[data-tv="0"] .result-btns{margin-top:3px !important}html.v57c[data-tv="0"] .res-btn{min-height:44px !important;font-size:14.5px !important}html.v57c[data-tv="0"] #extraActionsCard{padding:1px 9px !important}html.v57c[data-tv="0"] #extraActionsCard .play-footer .ghost-btn{min-height:32px !important;font-size:14px !important}html.v57c[data-tv="0"] #sheetBarCard{padding:1px 8px 1px !important}html.v57c[data-tv="0"] .sheet-tab,html.v57c[data-tv="0"] .sheet-add{min-height:36px !important;height:36px;font-size:12px !important;padding:0 7px !important}html.v57c[data-tv="0"] .sheet-tab .ico{width:18px;height:18px;margin-right:2px}
 </style>
 </body>
 </html>

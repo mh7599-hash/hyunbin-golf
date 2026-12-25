@@ -1,0 +1,32 @@
+{
+  "name": "현빈미연일 골프",
+  "short_name": "현빈미연일 골프",
+  "description": "가족 다섯 명의 스크린골프 스코어보드 · 편뽑기 · 정산 (v64)",
+  "lang": "ko",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "id": "/hyunbin-golf/",
+  "display": "fullscreen",
+  "orientation": "any",
+  "theme_color": "#1B4332",
+  "background_color": "#FAF6EE",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ],
+  "display_override": [
+    "fullscreen",
+    "standalone"
+  ]
+}
